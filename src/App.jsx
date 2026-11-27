@@ -1,6 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from './supabaseClient';
-import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut } from 'lucide-react';
+import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw } from 'lucide-react';
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -31,6 +31,16 @@ export default function App() {
   const [clickLogs, setClickLogs] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+
+  // State for direct URL listing lookup & Undo feedback
+  const [pendingUrlListingId, setPendingUrlListingId] = useState(() => {
+    const match = window.location.pathname.match(/^\/listing\/([^/]+)\/?$/);
+    return match ? decodeURIComponent(match[1]) : null;
+  });
+  const [justMarkedSoldId, setJustMarkedSoldId] = useState(null);
+  const [updatingSoldId, setUpdatingSoldId] = useState(null);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const undoTimeoutRef = useRef(null);
 
   // State for date filter input inside Control Center (Defaults to today's date YYYY-MM-DD)
   const [clickDateFilter, setClickDateFilter] = useState(new Date().toISOString().split('T')[0]);
@@ -80,6 +90,41 @@ export default function App() {
     } else {
       sessionStorage.removeItem('kinmel_app_mode');
       sessionStorage.removeItem('kinmel_mode_timestamp');
+    }
+  };
+
+  // Helper to sync browser URL with opened listing
+  const openListingWithUrl = (item, { logClick = true, pushState = true } = {}) => {
+    setActiveImageIndex(0);
+    setSelectedItem(item);
+    setCopiedLink(false);
+
+    if (pushState && item?.id) {
+      const targetPath = `/listing/${encodeURIComponent(item.id)}`;
+      if (window.location.pathname !== targetPath) {
+        window.history.pushState({ listingId: item.id }, '', targetPath);
+      }
+    }
+
+    if (logClick && item?.id) {
+      supabase.from('listing_clicks').insert([
+        {
+          listing_id: item.id,
+          owner_id: item.user_id,
+          viewer_id: user ? user.id : null,
+          viewer_email: user ? user.email : 'Guest Visitor'
+        }
+      ]).then(({ error }) => {
+        if (error) console.error('Error logging click:', error);
+      });
+    }
+  };
+
+  const closeSelectedItemModal = () => {
+    setSelectedItem(null);
+    setCopiedLink(false);
+    if (window.location.pathname.startsWith('/listing/')) {
+      window.history.pushState({}, '', '/');
     }
   };
 
@@ -161,9 +206,63 @@ export default function App() {
       window.removeEventListener('resize', handleResize);
       window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
       window.removeEventListener('online', handleOnlineSync);
+      if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
       subscription.unsubscribe();
     };
   }, []);
+
+  // Handle browser Back / Forward buttons for /listing/:id URLs
+  useEffect(() => {
+    const handlePopState = () => {
+      const match = window.location.pathname.match(/^\/listing\/([^/]+)\/?$/);
+      if (match) {
+        const urlId = decodeURIComponent(match[1]);
+        const found = listings.find((l) => String(l.id) === String(urlId));
+        if (found) {
+          setSelectedItem(found);
+          setActiveImageIndex(0);
+        } else {
+          setPendingUrlListingId(urlId);
+        }
+      } else {
+        setSelectedItem(null);
+      }
+    };
+
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, [listings]);
+
+  // Open listing directly when visiting /listing/:id
+  useEffect(() => {
+    if (!pendingUrlListingId) return;
+
+    const matchedInState = listings.find((l) => String(l.id) === String(pendingUrlListingId));
+    if (matchedInState) {
+      openListingWithUrl(matchedInState, { logClick: true, pushState: false });
+      setPendingUrlListingId(null);
+      return;
+    }
+
+    if (!loading) {
+      let active = true;
+      supabase
+        .from('listings')
+        .select('*')
+        .eq('id', pendingUrlListingId)
+        .single()
+        .then(({ data, error }) => {
+          if (!active) return;
+          if (!error && data) {
+            openListingWithUrl(data, { logClick: true, pushState: false });
+          }
+          setPendingUrlListingId(null);
+        });
+      return () => {
+        active = false;
+      };
+    }
+  }, [pendingUrlListingId, listings, loading]);
 
   const handleInstallClick = async () => {
     if (deferredPrompt) {
@@ -267,20 +366,14 @@ export default function App() {
   };
 
   const handleCardClick = async (item) => {
-    setActiveImageIndex(0);
-    setSelectedItem(item);
-    try {
-      await supabase.from('listing_clicks').insert([
-        {
-          listing_id: item.id,
-          owner_id: item.user_id,
-          viewer_id: user ? user.id : null,
-          viewer_email: user ? user.email : 'Guest Visitor'
-        }
-      ]);
-    } catch (err) {
-      console.error('Error logging click:', err);
-    }
+    openListingWithUrl(item, { logClick: true, pushState: true });
+  };
+
+  const handleCopyListingLink = (item) => {
+    const shareUrl = `${window.location.origin}/listing/${encodeURIComponent(item.id)}`;
+    navigator.clipboard?.writeText(shareUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const getItemImages = (item) => {
@@ -460,23 +553,41 @@ export default function App() {
     }
   };
 
-  const handleToggleStatus = async (item) => {
-    const newStatus = item.status === 'Sold' ? 'Active' : 'Sold';
+  const handleToggleStatus = async (item, targetStatus = null) => {
+    const newStatus = targetStatus || (item.status === 'Sold' ? 'Active' : 'Sold');
     const updatePayload = { 
       status: newStatus,
       sold_at: newStatus === 'Sold' ? new Date().toISOString() : null
     };
 
     try {
+      setUpdatingSoldId(item.id);
       const { error } = await supabase
         .from('listings')
         .update(updatePayload)
         .eq('id', item.id);
 
       if (error) throw error;
-      setListings(listings.map(l => l.id === item.id ? { ...l, ...updatePayload } : l));
+
+      const updatedItem = { ...item, ...updatePayload };
+      setListings(listings.map(l => l.id === item.id ? updatedItem : l));
+      if (selectedItem?.id === item.id) {
+        setSelectedItem(updatedItem);
+      }
+
+      if (newStatus === 'Sold') {
+        setJustMarkedSoldId(item.id);
+        if (undoTimeoutRef.current) clearTimeout(undoTimeoutRef.current);
+        undoTimeoutRef.current = setTimeout(() => {
+          setJustMarkedSoldId(null);
+        }, 20000);
+      } else if (justMarkedSoldId === item.id) {
+        setJustMarkedSoldId(null);
+      }
     } catch (err) {
       alert('Error updating status: ' + err.message);
+    } finally {
+      setUpdatingSoldId(null);
     }
   };
 
@@ -491,7 +602,7 @@ export default function App() {
       const { error } = await supabase.from('listings').delete().eq('id', item.id);
       if (error) throw error;
       setListings(listings.filter(l => l.id !== item.id));
-      if (selectedItem?.id === item.id) setSelectedItem(null);
+      if (selectedItem?.id === item.id) closeSelectedItemModal();
     } catch (err) {
       alert('Error deleting listing: ' + err.message);
     }
@@ -1311,82 +1422,146 @@ export default function App() {
         </div>
       )}
 
-      {selectedItem && (
-        <div 
-          onClick={() => setSelectedItem(null)} 
-          className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 cursor-pointer"
-        >
+      {selectedItem && (() => {
+        const isItemOwnerOrStaff = Boolean(user && (selectedItem.user_id === user.id || isEditor));
+        const isItemSold = selectedItem.status === 'Sold';
+        const isSavingSold = updatingSoldId === selectedItem.id;
+        const showUndoHighlight = isItemSold && justMarkedSoldId === selectedItem.id;
+
+        return (
           <div 
-            onClick={(e) => e.stopPropagation()} 
-            className="bg-white rounded-3xl max-w-lg w-full p-5 md:p-6 relative shadow-2xl max-h-[90vh] overflow-y-auto cursor-default"
+            onClick={closeSelectedItemModal} 
+            className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4 cursor-pointer"
           >
-            <button 
-              onClick={() => setSelectedItem(null)} 
-              className="absolute top-4 right-4 text-gray-500 hover:text-gray-700 bg-gray-100 p-2 rounded-full transition z-10"
+            <div 
+              onClick={(e) => e.stopPropagation()} 
+              className="bg-white rounded-3xl max-w-lg w-full p-5 md:p-6 relative shadow-2xl max-h-[90vh] overflow-y-auto cursor-default"
             >
-              <X size={18} />
-            </button>
+              <button 
+                onClick={closeSelectedItemModal} 
+                className="absolute top-4 right-4 text-gray-500 hover:text-gray-700 bg-gray-100 p-2 rounded-full transition z-10"
+              >
+                <X size={18} />
+              </button>
 
-            {(() => {
-              const itemImgs = getItemImages(selectedItem);
-              return (
-                <div className="mb-3">
-                  <div className="rounded-2xl overflow-hidden relative shadow-inner">
-                    <ImageSlider 
-                      images={itemImgs} 
-                      heightClass="h-52 md:h-60" 
-                    />
-                    {selectedItem.status === 'Sold' && (
-                      <div className="absolute inset-0 bg-black/40 flex items-center justify-center pointer-events-none z-20">
-                        <span className="bg-red-600 text-white font-black text-base px-5 py-1.5 rounded-full uppercase tracking-wider">SOLD</span>
-                      </div>
-                    )}
+              {(() => {
+                const itemImgs = getItemImages(selectedItem);
+                return (
+                  <div className="mb-3">
+                    <div className="rounded-2xl overflow-hidden relative shadow-inner">
+                      <ImageSlider 
+                        images={itemImgs} 
+                        heightClass="h-52 md:h-60" 
+                      />
+                      {isItemSold && (
+                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center pointer-events-none z-20">
+                          <span className="bg-red-600 text-white font-black text-base px-5 py-1.5 rounded-full uppercase tracking-wider">SOLD</span>
+                        </div>
+                      )}
+                    </div>
                   </div>
-                </div>
-              );
-            })()}
+                );
+              })()}
 
-            <div className="flex items-center justify-between mb-2">
-              <span className="text-[10px] md:text-xs bg-orange-100 text-orange-700 px-2.5 py-0.5 rounded-lg font-bold">{selectedItem.category}</span>
-              <div className="flex items-center space-x-1.5">
-                {selectedItem.is_urgent && <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded">URGENT SALE</span>}
-                <span className={`text-[10px] md:text-xs font-bold px-2.5 py-0.5 rounded-full ${selectedItem.negotiable ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}`}>
-                  {selectedItem.negotiable ? 'Negotiable' : 'Fixed'}
+              <div className="flex items-center justify-between mb-2 gap-2 flex-wrap">
+                <span className="text-[10px] md:text-xs bg-orange-100 text-orange-700 px-2.5 py-0.5 rounded-lg font-bold">{selectedItem.category}</span>
+                <div className="flex items-center space-x-1.5">
+                  {selectedItem.is_urgent && <span className="bg-red-600 text-white text-[10px] font-black px-2 py-0.5 rounded">URGENT SALE</span>}
+                  <span className={`text-[10px] md:text-xs font-bold px-2.5 py-0.5 rounded-full ${selectedItem.negotiable ? 'bg-blue-100 text-blue-700' : 'bg-gray-100 text-gray-700'}`}>
+                    {selectedItem.negotiable ? 'Negotiable' : 'Fixed'}
+                  </span>
+                </div>
+              </div>
+
+              <h2 className="text-xl md:text-2xl font-black text-gray-900 mt-1 mb-0.5">{selectedItem.title}</h2>
+              <div className="text-xl md:text-2xl font-black text-orange-600 mb-3">Rs. {selectedItem.price?.toLocaleString()}</div>
+
+              <div className="flex items-center justify-between gap-2 mb-3 bg-gray-50 px-3 py-2 rounded-xl border border-gray-200/60">
+                <span className="text-[11px] text-gray-500 truncate">
+                  Link: <strong className="text-gray-700">/listing/{selectedItem.id}</strong>
                 </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyListingLink(selectedItem)}
+                  className="inline-flex items-center text-xs font-bold text-orange-600 hover:text-orange-700 bg-white border border-orange-200 px-2.5 py-1 rounded-lg transition shrink-0"
+                >
+                  {copiedLink ? <><Check size={13} className="mr-1 text-green-600" /> Copied</> : <><Link2 size={13} className="mr-1" /> Copy Link</>}
+                </button>
+              </div>
+
+              {isItemOwnerOrStaff && (
+                <div className={`mb-4 p-3 rounded-2xl border flex items-center justify-between gap-2 flex-wrap ${
+                  isItemSold ? 'bg-amber-50/80 border-amber-200' : 'bg-emerald-50/60 border-emerald-200/80'
+                }`}>
+                  <div className="text-xs">
+                    <span className="font-bold text-gray-800 block">
+                      {isItemSold ? 'Marked as Sold' : 'Listing is Active'}
+                    </span>
+                    <span className="text-[11px] text-gray-500">
+                      {isItemSold
+                        ? 'Mistake? Undo below to set back to Active.'
+                        : 'Mark as sold once deal is completed.'}
+                    </span>
+                  </div>
+
+                  {isItemSold ? (
+                    <button
+                      type="button"
+                      disabled={isSavingSold}
+                      onClick={() => handleToggleStatus(selectedItem, 'Active')}
+                      className={`inline-flex items-center text-xs font-bold px-3.5 py-2 rounded-xl transition shadow-2xs ${
+                        showUndoHighlight
+                          ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                          : 'bg-white hover:bg-emerald-50 text-emerald-700 border border-emerald-300'
+                      }`}
+                    >
+                      <RotateCcw size={13} className="mr-1.5" />
+                      {isSavingSold ? 'Undoing...' : showUndoHighlight ? 'Undo Sold' : 'Mark Available'}
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isSavingSold}
+                      onClick={() => handleToggleStatus(selectedItem, 'Sold')}
+                      className="inline-flex items-center text-xs font-bold bg-gray-900 hover:bg-gray-800 text-white px-3.5 py-2 rounded-xl transition shadow-2xs"
+                    >
+                      {isSavingSold ? 'Updating...' : 'Mark as Sold'}
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <div className="flex items-center text-xs md:text-sm text-gray-600 mb-4 flex-wrap gap-y-2 bg-gray-50 p-3 rounded-xl border border-gray-200/60">
+                <span className="flex items-center mr-4 font-medium"><MapPin size={14} className="mr-1 text-orange-600" />{selectedItem.city || 'Nepal'}</span>
+                {selectedItem.phone && <span className="flex items-center font-bold text-gray-900"><Phone size={14} className="mr-1 text-orange-600" />{selectedItem.phone}</span>}
+              </div>
+              <div className="bg-gray-50 rounded-2xl p-3.5 mb-5 border border-gray-200/60">
+                <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Description</h4>
+                <p className="text-xs md:text-sm text-gray-700 whitespace-pre-line leading-relaxed">{selectedItem.description || 'No description provided.'}</p>
+              </div>
+              <div className="flex items-center space-x-2.5">
+                <a 
+                  href={`https://wa.me/${selectedItem.phone ? selectedItem.phone.replace(/[^0-9]/g, '') : ''}`} 
+                  target="_blank" 
+                  rel="noopener noreferrer" 
+                  className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl text-xs md:text-sm flex items-center justify-center shadow-sm"
+                >
+                  <MessageCircle size={16} className="mr-1.5" /> WhatsApp Chat
+                </a>
+                {selectedItem.phone ? (
+                  <a href={`tel:${selectedItem.phone}`} className="bg-orange-600 hover:bg-orange-700 text-white px-5 py-3 rounded-xl text-xs md:text-sm font-bold flex items-center justify-center">
+                    <Phone size={14} className="mr-1.5" /> Call
+                  </a>
+                ) : (
+                  <button onClick={() => alert('Owner notified!')} className="bg-orange-600 text-white px-4 py-3 rounded-xl text-xs font-bold">
+                    Notify
+                  </button>
+                )}
               </div>
             </div>
-            <h2 className="text-xl md:text-2xl font-black text-gray-900 mt-1 mb-0.5">{selectedItem.title}</h2>
-            <div className="text-xl md:text-2xl font-black text-orange-600 mb-3">Rs. {selectedItem.price?.toLocaleString()}</div>
-            <div className="flex items-center text-xs md:text-sm text-gray-600 mb-4 flex-wrap gap-y-2 bg-gray-50 p-3 rounded-xl border border-gray-200/60">
-              <span className="flex items-center mr-4 font-medium"><MapPin size={14} className="mr-1 text-orange-600" />{selectedItem.city || 'Nepal'}</span>
-              {selectedItem.phone && <span className="flex items-center font-bold text-gray-900"><Phone size={14} className="mr-1 text-orange-600" />{selectedItem.phone}</span>}
-            </div>
-            <div className="bg-gray-50 rounded-2xl p-3.5 mb-5 border border-gray-200/60">
-              <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Description</h4>
-              <p className="text-xs md:text-sm text-gray-700 whitespace-pre-line leading-relaxed">{selectedItem.description || 'No description provided.'}</p>
-            </div>
-            <div className="flex items-center space-x-2.5">
-              <a 
-                href={`https://wa.me/${selectedItem.phone ? selectedItem.phone.replace(/[^0-9]/g, '') : ''}`} 
-                target="_blank" 
-                rel="noopener noreferrer" 
-                className="flex-1 bg-green-600 hover:bg-green-700 text-white font-bold py-3 rounded-xl text-xs md:text-sm flex items-center justify-center shadow-sm"
-              >
-                <MessageCircle size={16} className="mr-1.5" /> WhatsApp Chat
-              </a>
-              {selectedItem.phone ? (
-                <a href={`tel:${selectedItem.phone}`} className="bg-orange-600 hover:bg-orange-700 text-white px-5 py-3 rounded-xl text-xs md:text-sm font-bold flex items-center justify-center">
-                  <Phone size={14} className="mr-1.5" /> Call
-                </a>
-              ) : (
-                <button onClick={() => alert('Owner notified!')} className="bg-orange-600 text-white px-4 py-3 rounded-xl text-xs font-bold">
-                  Notify
-                </button>
-              )}
-            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
 
       {isModalOpen && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-xs z-50 flex items-center justify-center p-4">
