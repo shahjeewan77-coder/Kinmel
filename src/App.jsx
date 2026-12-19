@@ -52,7 +52,7 @@ function ImageSlider({ images, heightClass = 'h-40 md:h-48', onCardClick }) {
         alt="Listing slide"
         loading="lazy"
         decoding="async"
-        className="w-full h-full object-cover transition-opacity duration-300"
+        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
       />
       {validImages.length > 1 && (
         <div className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded-full font-bold opacity-80 group-hover:opacity-100 transition shadow">
@@ -793,93 +793,129 @@ export default function App() {
 
   if (!appMode && currentView === 'marketplace') {
     return (
-      <div className="min-h-screen bg-gradient-to-br from-orange-600 via-orange-500 to-amber-600 flex flex-col items-center justify-center p-4 font-sans text-white pb-20 md:pb-4">
-        <div className="max-w-4xl w-full text-center">
-          <h1 className="text-3xl md:text-6xl font-black tracking-tight mb-2">Kinmel Nepal</h1>
-          <p className="text-sm md:text-xl text-orange-100 mb-6 px-4">Buy, sell and rent anything from anywhere. Choose your section below:</p>
-
-          <div className="mb-6 max-w-md mx-auto bg-white/10 border border-white/20 rounded-2xl p-3 md:p-4 backdrop-blur-md flex items-center justify-between shadow-lg">
-            <div className="flex items-center space-x-3 text-left">
-              <div className="bg-white text-orange-600 p-2 rounded-xl font-black"><Download size={18} /></div>
+      <div className="relative flex min-h-screen flex-col overflow-hidden bg-slate-50 font-sans text-slate-900">
+        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[32rem] bg-gradient-to-b from-orange-100/70 via-orange-50/40 to-transparent" />
+        <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 sm:px-8">
+          <header className="flex items-center justify-between py-5 md:py-7">
+            <div className="flex items-center gap-3">
+              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-600 text-lg font-black text-white shadow-lg shadow-orange-600/20">K</span>
               <div>
-                <h4 className="font-bold text-xs md:text-sm">Install Kinmel App</h4>
-                <p className="text-[10px] md:text-xs text-orange-100">Get quick access from your device!</p>
+                <div className="text-lg font-extrabold leading-tight tracking-tight">Kinmel</div>
+                <div className="text-xs font-medium text-slate-500">Nepal's local marketplace</div>
               </div>
             </div>
-            <button 
-              onClick={handleInstallClick}
-              className="bg-white text-orange-600 hover:bg-orange-50 text-xs font-black px-3.5 py-2 rounded-xl shadow transition whitespace-nowrap"
-            >
-              Download
-            </button>
-          </div>
+            <div className="flex items-center gap-2">
+              {user && (
+                <button
+                  onClick={() => setCurrentView('my-dashboard')}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-orange-200 hover:text-orange-700"
+                >
+                  <UserCheck size={15} /> <span className="hidden sm:inline">My dashboard</span>
+                </button>
+              )}
+              {isPrivileged && (
+                <button
+                  onClick={() => setCurrentView('admin-dashboard')}
+                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-orange-200 hover:text-orange-700"
+                >
+                  <ShieldAlert size={15} /> <span className="hidden sm:inline">Control center</span>
+                  {pendingListings.length > 0 && <span className="rounded-full bg-rose-100 px-1.5 text-[10px] text-rose-700">{pendingListings.length}</span>}
+                </button>
+              )}
+            </div>
+          </header>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 md:gap-6 max-w-2xl mx-auto px-2">
-            <div 
-              onClick={() => { changeAppMode('rental'); setSelectedCategory('All'); }}
-              className="bg-white text-gray-900 rounded-3xl p-6 md:p-8 shadow-2xl hover:scale-102 transition cursor-pointer flex flex-col items-center text-center group border-4 border-transparent hover:border-amber-400"
-            >
-              <div className="w-14 h-14 md:w-16 md:h-16 bg-amber-100 text-amber-700 rounded-2xl flex items-center justify-center text-xl md:text-2xl font-black mb-3 group-hover:bg-orange-600 group-hover:text-white transition">
-                🏠
-              </div>
-              <h2 className="text-xl md:text-2xl font-black mb-1">Rental</h2>
-              <p className="text-xs md:text-sm text-gray-500 mb-4">Find equipment, shuttering tools, rooms, vehicles, or items available for rent.</p>
-              <span className="inline-flex items-center text-xs md:text-sm font-bold text-orange-600 group-hover:translate-x-1 transition">
-                Enter Rental <ArrowRight size={16} className="ml-1.5" />
+          <main className="flex flex-1 flex-col justify-center pb-10 pt-8 md:pb-16 md:pt-12">
+            <section className="mx-auto mb-10 max-w-3xl text-center md:mb-12">
+              <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-200/80 bg-white/80 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-orange-700 shadow-sm">
+                <MapPin size={13} /> Nepal's community marketplace
               </span>
-            </div>
+              <h1 className="text-4xl font-black leading-[1.08] tracking-tight text-slate-950 sm:text-5xl md:text-6xl">
+                Find what you need.
+                <span className="mt-1 block text-orange-600">Sell what you don't.</span>
+              </h1>
+              <p className="mx-auto mt-5 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
+                Discover local listings, connect with people nearby, and make more of the things you own.
+              </p>
+            </section>
 
-            <div 
-              onClick={() => { changeAppMode('buysell'); setSelectedCategory('All'); }}
-              className="bg-white text-gray-900 rounded-3xl p-6 md:p-8 shadow-2xl hover:scale-102 transition cursor-pointer flex flex-col items-center text-center group border-4 border-transparent hover:border-orange-400"
-            >
-              <div className="w-14 h-14 md:w-16 md:h-16 bg-orange-100 text-orange-700 rounded-2xl flex items-center justify-center text-xl md:text-2xl font-black mb-3 group-hover:bg-orange-600 group-hover:text-white transition">
-                🛒
+            <section aria-label="Choose a marketplace" className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
+              <button
+                type="button"
+                onClick={() => { changeAppMode('rental'); setSelectedCategory('All'); }}
+                className="group rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-[0_12px_36px_-20px_rgba(15,23,42,0.28)] transition duration-200 hover:-translate-y-1 hover:border-amber-300 hover:shadow-[0_20px_44px_-20px_rgba(15,23,42,0.3)] focus-visible:ring-4 focus-visible:ring-amber-200 sm:p-7"
+              >
+                <div className="flex items-start justify-between">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-700 transition group-hover:bg-amber-100">
+                    <Home size={23} strokeWidth={2.2} />
+                  </span>
+                  <ArrowRight className="mt-1 text-slate-300 transition group-hover:translate-x-1 group-hover:text-amber-600" size={20} />
+                </div>
+                <p className="mt-6 text-[11px] font-bold uppercase tracking-[0.15em] text-amber-700">Flexible access</p>
+                <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">Rent an item</h2>
+                <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">Find tools, equipment, rooms, vehicles, and more available near you.</p>
+                <span className="mt-6 inline-flex items-center rounded-xl bg-amber-50 px-3.5 py-2 text-sm font-bold text-amber-800 transition group-hover:bg-amber-100">
+                  Explore rentals <ArrowRight size={15} className="ml-2" />
+                </span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => { changeAppMode('buysell'); setSelectedCategory('All'); }}
+                className="group rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-[0_12px_36px_-20px_rgba(15,23,42,0.28)] transition duration-200 hover:-translate-y-1 hover:border-orange-300 hover:shadow-[0_20px_44px_-20px_rgba(15,23,42,0.3)] focus-visible:ring-4 focus-visible:ring-orange-200 sm:p-7"
+              >
+                <div className="flex items-start justify-between">
+                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-700 transition group-hover:bg-orange-100">
+                    <ShoppingBag size={23} strokeWidth={2.2} />
+                  </span>
+                  <ArrowRight className="mt-1 text-slate-300 transition group-hover:translate-x-1 group-hover:text-orange-600" size={20} />
+                </div>
+                <p className="mt-6 text-[11px] font-bold uppercase tracking-[0.15em] text-orange-700">Buy or sell locally</p>
+                <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">Shop the marketplace</h2>
+                <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">Browse pre-owned goods or list something you no longer need.</p>
+                <span className="mt-6 inline-flex items-center rounded-xl bg-orange-50 px-3.5 py-2 text-sm font-bold text-orange-800 transition group-hover:bg-orange-100">
+                  Browse listings <ArrowRight size={15} className="ml-2" />
+                </span>
+              </button>
+            </section>
+
+            <div className="mx-auto mt-5 flex w-full max-w-4xl items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/80 p-4 shadow-sm sm:px-5">
+              <div className="flex min-w-0 items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600"><Download size={18} /></span>
+                <div className="min-w-0">
+                  <h3 className="truncate text-sm font-bold text-slate-800">Take Kinmel with you</h3>
+                  <p className="mt-0.5 text-xs text-slate-500">Install the app for quicker access.</p>
+                </div>
               </div>
-              <h2 className="text-xl md:text-2xl font-black mb-1">Buy / Sell</h2>
-              <p className="text-xs md:text-sm text-gray-500 mb-4">Buy pre-owned goods, smartphones, electronics, or sell your items for cash.</p>
-              <span className="inline-flex items-center text-xs md:text-sm font-bold text-orange-600 group-hover:translate-x-1 transition">
-                Enter Buy / Sell <ArrowRight size={16} className="ml-1.5" />
-              </span>
+              <button
+                onClick={handleInstallClick}
+                className="shrink-0 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 focus-visible:ring-4 focus-visible:ring-slate-300"
+              >
+                Install app
+              </button>
             </div>
-          </div>
-
-          <div className="mt-8 flex items-center justify-center space-x-3 flex-wrap gap-y-2">
-            {user && (
-              <button
-                onClick={() => setCurrentView('my-dashboard')}
-                className="bg-white/20 hover:bg-white/30 text-white text-xs font-bold px-5 py-2.5 rounded-2xl backdrop-blur-md transition flex items-center"
-              >
-                <UserCheck size={14} className="mr-1.5" /> My Dashboard ({myUserListings.length})
-              </button>
-            )}
-            {isPrivileged && (
-              <button
-                onClick={() => setCurrentView('admin-dashboard')}
-                className="bg-black/30 hover:bg-black/50 text-white text-xs font-bold px-5 py-2.5 rounded-2xl backdrop-blur-md transition"
-              >
-                🛡️ Control Center {pendingListings.length > 0 && `(${pendingListings.length})`}
-              </button>
-            )}
-          </div>
+          </main>
+          <footer className="pb-5 text-center text-[11px] font-medium text-slate-400">
+            Buy, sell and rent with your local community.
+          </footer>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col font-sans pb-20 md:pb-0">
-      <header className="bg-white border-b sticky top-0 z-50 shadow-xs">
-        <div className="max-w-7xl mx-auto px-4 h-16 flex items-center justify-between">
-          <div className="flex items-center space-x-2 md:space-x-3">
-            <div>
+    <div className="min-h-screen bg-slate-50 flex flex-col font-sans pb-20 md:pb-0">
+      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 shadow-sm shadow-slate-900/[0.03] backdrop-blur-xl">
+        <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center justify-between gap-3 px-4">
+          <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
+            <div className="min-w-0">
               {user && (
-                <div className="text-[10px] md:text-xs font-bold text-orange-600 leading-none mb-0.5">
+                <div className="mb-0.5 truncate text-[10px] font-semibold leading-none text-slate-500 md:text-xs">
                   Hello! {user.user_metadata?.full_name || user.email?.split('@')[0]}
                 </div>
               )}
-              <div className="flex items-center space-x-2">
-                <a 
+              <div className="flex items-center gap-2">
+                <a
                   href="#"
                   onClick={(e) => {
                     e.preventDefault();
@@ -889,31 +925,36 @@ export default function App() {
                     fetchListings();
                   }}
                   title="Refresh and bring back to all"
-                  className="text-xl md:text-2xl font-black text-orange-600 tracking-tight cursor-pointer leading-tight"
+                  className="flex items-center gap-2.5 leading-tight"
                 >
-                  Kinmel
+                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-600 text-base font-black text-white shadow-sm shadow-orange-600/20">K</span>
+                  <span className="text-xl font-extrabold tracking-tight text-slate-900 md:text-[1.35rem]">Kinmel</span>
                 </a>
-                <span className="text-[10px] md:text-xs bg-orange-100 text-orange-700 px-2 py-0.5 rounded-full font-semibold">Nepal</span>
+                <span className="hidden rounded-full border border-orange-100 bg-orange-50 px-2.5 py-1 text-[10px] font-bold text-orange-700 sm:inline-flex">Nepal</span>
               </div>
             </div>
-            
+
             {appMode && (
-              <button 
+              <button
                 onClick={() => changeAppMode(appMode === 'rental' ? 'buysell' : 'rental')}
-                className="text-xs bg-gray-100 hover:bg-gray-200 text-gray-800 px-2.5 py-1 rounded-xl font-bold transition flex items-center ml-2"
+                aria-label={`Switch from ${appMode === 'rental' ? 'rental' : 'buy and sell'} mode`}
+                className="ml-1 inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold text-slate-600 shadow-sm transition hover:border-orange-200 hover:text-orange-700 sm:px-3"
               >
-                <span className="text-orange-600 uppercase text-[10px] md:text-xs">{appMode === 'rental' ? '🏠 Rental' : '🛒 Buy/Sell'} (Switch)</span>
+                {appMode === 'rental' ? <Home size={14} /> : <ShoppingBag size={14} />}
+                <span className="hidden sm:inline">{appMode === 'rental' ? 'Rental' : 'Buy / Sell'}</span>
+                <span className="sm:hidden">Switch</span>
               </button>
             )}
           </div>
-          
+
           <div className="hidden md:flex flex-1 max-w-md mx-8">
             <div className="relative w-full">
-              <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400"><Search size={18} /></span>
+              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"><Search size={17} /></span>
               <input
                 type="text"
-                placeholder="Search items..."
-                className="w-full pl-10 pr-4 py-2 border rounded-full text-sm focus:outline-none focus:ring-2 focus:ring-orange-500 bg-gray-50/50"
+                placeholder="Search listings..."
+                aria-label="Search listings"
+                className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-100"
                 value={searchTerm}
                 onChange={(e) => setSearchTerm(e.target.value)}
               />
@@ -923,7 +964,7 @@ export default function App() {
           <div className="flex items-center space-x-2">
             <button
               onClick={handleInstallClick}
-              className="hidden lg:flex items-center text-xs bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100 px-3 py-2 rounded-xl font-bold transition"
+              className="hidden items-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-orange-700 lg:flex"
             >
               <Download size={14} className="mr-1.5" /> App
             </button>
@@ -931,8 +972,8 @@ export default function App() {
             {user && (
               <button
                 onClick={() => setCurrentView(currentView === 'my-dashboard' ? 'marketplace' : 'my-dashboard')}
-                className={`px-3 py-2 rounded-xl text-xs font-semibold hidden md:flex items-center transition shadow-2xs ${
-                  currentView === 'my-dashboard' ? 'bg-orange-600 text-white' : 'bg-gray-100 text-gray-700 hover:bg-gray-200'
+                className={`hidden items-center rounded-xl px-3 py-2.5 text-xs font-semibold transition md:flex ${
+                  currentView === 'my-dashboard' ? 'bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border border-slate-200 bg-white text-slate-700 hover:border-orange-200 hover:text-orange-700'
                 }`}
               >
                 <UserCheck size={14} className="mr-1.5" /> My Dashboard
@@ -948,13 +989,13 @@ export default function App() {
                     if (isOwner) fetchTeamMembers();
                   }
                 }}
-                className={`px-3 py-2 rounded-xl text-xs font-semibold hidden md:flex items-center transition shadow-2xs relative ${
-                  currentView === 'admin-dashboard' ? 'bg-gray-900 text-white' : 'bg-orange-50 text-orange-700 border border-orange-200 hover:bg-orange-100'
+                className={`relative hidden items-center rounded-xl px-3 py-2.5 text-xs font-semibold transition md:flex ${
+                  currentView === 'admin-dashboard' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:border-orange-200 hover:text-orange-700'
                 }`}
               >
                 <ShieldAlert size={14} className="mr-1.5" /> Control Center
                 {pendingListings.length > 0 && currentView !== 'admin-dashboard' && (
-                  <span className="absolute -top-1 -right-1 bg-red-600 text-white text-[10px] w-4 h-4 rounded-full flex items-center justify-center font-bold">
+                  <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white ring-2 ring-white">
                     {pendingListings.length}
                   </span>
                 )}
@@ -965,20 +1006,20 @@ export default function App() {
               <div className="flex items-center space-x-2">
                 <button
                   onClick={openCreateModal}
-                  className="bg-orange-600 hover:bg-orange-700 text-white px-3 py-2 rounded-xl text-xs font-semibold flex items-center shadow-sm"
+                  className="flex items-center rounded-xl bg-orange-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700"
                 >
                   <PlusCircle size={14} className="mr-1" /> Post
                 </button>
                 <button 
                   onClick={handleLogout} 
                   title="Sign Out"
-                  className="bg-red-50 hover:bg-red-100 text-red-600 p-2 rounded-xl transition flex items-center justify-center"
+                  className="flex items-center justify-center rounded-xl p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
                 >
                   <LogOut size={18} />
                 </button>
               </div>
             ) : (
-              <button onClick={handleGoogleLogin} className="bg-orange-600 hover:bg-orange-700 text-white px-3.5 py-2 rounded-xl text-xs font-semibold shadow-sm">
+              <button onClick={handleGoogleLogin} className="rounded-xl bg-orange-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700">
                 Sign in
               </button>
             )}
@@ -987,11 +1028,12 @@ export default function App() {
 
         <div className="px-4 pb-3 md:hidden">
           <div className="relative w-full">
-            <span className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-gray-400"><Search size={16} /></span>
+            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"><Search size={15} /></span>
             <input
               type="text"
-              placeholder="Search items..."
-              className="w-full pl-9 pr-4 py-2 border rounded-full text-xs focus:outline-none focus:ring-2 focus:ring-orange-500 bg-gray-50/50"
+              placeholder="Search listings..."
+              aria-label="Search listings"
+              className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-100"
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
             />
@@ -1269,18 +1311,18 @@ export default function App() {
           </div>
         </main>
       ) : (
-        <main className="max-w-7xl mx-auto px-4 py-4 md:py-6 flex-1 w-full">
+        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-6 md:py-8">
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             <aside className="lg:col-span-1">
-              <div className="bg-white rounded-2xl border border-gray-200/80 p-3 md:p-4 shadow-xs sticky top-20">
-                <h3 className="text-[10px] md:text-xs font-black text-gray-400 uppercase tracking-wider mb-2 px-1 flex items-center">
-                  <LayoutGrid size={13} className="mr-1.5 text-orange-600" /> CATEGORIES
+              <div className="sticky top-24 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm md:p-4">
+                <h3 className="mb-3 flex items-center px-1 text-xs font-bold tracking-wide text-slate-800">
+                  <LayoutGrid size={15} className="mr-2 text-orange-600" /> Browse categories
                 </h3>
-                <div className="flex lg:flex-col overflow-x-auto lg:overflow-x-visible space-x-1.5 lg:space-x-0 lg:space-y-1 pb-2 lg:pb-0 scrollbar-none">
+                <div className="flex space-x-2 overflow-x-auto pb-1 lg:flex-col lg:space-x-0 lg:space-y-1.5 lg:overflow-x-visible lg:pb-0">
                   <button
                     onClick={() => setSelectedCategory('All')}
-                    className={`whitespace-nowrap px-3 py-2 lg:w-full lg:text-left rounded-xl text-xs font-semibold transition ${
-                      selectedCategory === 'All' ? 'bg-orange-500 text-white shadow-sm' : 'text-gray-700 hover:bg-gray-100/70 bg-gray-50 lg:bg-transparent'
+                    className={`whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
+                      selectedCategory === 'All' ? 'border-orange-600 bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border-transparent bg-slate-50 text-slate-600 hover:border-slate-200 hover:bg-white lg:bg-transparent'
                     }`}
                   >
                     All Items
@@ -1289,8 +1331,8 @@ export default function App() {
                     <button
                       key={cat}
                       onClick={() => setSelectedCategory(cat)}
-                      className={`whitespace-nowrap px-3 py-2 lg:w-full lg:text-left rounded-xl text-xs font-semibold transition ${
-                        selectedCategory === cat ? 'bg-orange-500 text-white shadow-sm' : 'text-gray-700 hover:bg-gray-100/70 bg-gray-50 lg:bg-transparent'
+                      className={`whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
+                        selectedCategory === cat ? 'border-orange-600 bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border-transparent bg-slate-50 text-slate-600 hover:border-slate-200 hover:bg-white lg:bg-transparent'
                       }`}
                     >
                       {cat}
@@ -1301,11 +1343,18 @@ export default function App() {
             </aside>
 
             <div className="lg:col-span-3">
-              <div className="flex items-center justify-between mb-3">
-                <h2 className="text-base md:text-xl font-black text-gray-900">
+              <div className="mb-4 flex items-end justify-between gap-3">
+                <div>
+                  <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700">
+                    {appMode === 'rental' ? 'Local rentals' : 'Local marketplace'}
+                  </p>
+                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900 md:text-2xl">
                   {selectedCategory === 'All' ? `All ${appMode === 'rental' ? 'Rental' : 'Buy/Sell'} Items` : `${selectedCategory}`}
-                </h2>
-                <span className="text-[10px] md:text-xs font-semibold bg-gray-200/70 text-gray-700 px-2.5 py-0.5 rounded-full">{filteredListings.length} items</span>
+                  </h2>
+                </div>
+                <span className="shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm">
+                  {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
+                </span>
               </div>
 
               {loading ? (
@@ -1316,7 +1365,7 @@ export default function App() {
                   <p className="text-xs text-gray-400">Post an ad or check back soon!</p>
                 </div>
               ) : (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 xl:gap-5">
                   {filteredListings.map((item) => {
                     const canModify = isEditor || (user && item.user_id === user.id);
                     const canDelete = isOwner || (user && item.user_id === user.id);
@@ -1327,21 +1376,21 @@ export default function App() {
                       <div 
                         key={item.id} 
                         onClick={() => handleCardClick(item)}
-                        className={`listing-card bg-white rounded-2xl border border-gray-200/80 overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between cursor-pointer group ${isSold ? 'opacity-80' : ''}`}
+                        className={`listing-card group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-900/[0.08] ${isSold ? 'opacity-80' : ''}`}
                       >
                         <div>
                           <div className="relative">
                             <ImageSlider 
                               images={itemImgs} 
-                              heightClass="h-40 md:h-48" 
+                              heightClass="h-48 md:h-56"
                               onCardClick={() => handleCardClick(item)} 
                             />
                             {item.is_urgent && (
-                              <span className="absolute top-2.5 left-2.5 bg-red-600 text-white text-[9px] font-black px-2 py-0.5 rounded-md shadow-md z-10 animate-pulse">
-                                🚨 URGENT
+                              <span className="absolute left-3 top-3 z-10 rounded-lg bg-rose-600 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-sm">
+                                Urgent
                               </span>
                             )}
-                            <span className={`absolute top-2.5 right-2.5 text-[9px] font-bold px-2 py-0.5 rounded-md shadow-sm z-10 ${isNeg ? 'bg-blue-600 text-white' : 'bg-gray-800 text-white'}`}>
+                            <span className={`absolute right-3 top-3 z-10 rounded-lg px-2.5 py-1 text-[9px] font-bold shadow-sm backdrop-blur-md ${isNeg ? 'bg-white/95 text-slate-700' : 'bg-slate-900/90 text-white'}`}>
                               {isNeg ? 'Negotiable' : 'Fixed'}
                             </span>
                             {isSold && (
@@ -1350,30 +1399,30 @@ export default function App() {
                               </div>
                             )}
                           </div>
-                          <div className="p-3.5">
-                            <div className="text-base font-black text-gray-900 mb-0.5">Rs. {item.price?.toLocaleString()}</div>
-                            <h3 className="text-xs md:text-sm font-bold text-gray-800 line-clamp-1 mb-1">{item.title}</h3>
-                            <p className="text-[11px] text-gray-500 line-clamp-2 mb-2">{item.description}</p>
+                          <div className="p-4">
+                            <div className="mb-1 text-lg font-extrabold tracking-tight text-slate-900">Rs. {item.price?.toLocaleString()}</div>
+                            <h3 className="mb-1 line-clamp-2 text-sm font-bold leading-5 text-slate-800 md:text-[15px]">{item.title}</h3>
+                            <p className="line-clamp-2 min-h-10 text-xs leading-5 text-slate-500">{item.description}</p>
                           </div>
                         </div>
-                        <div className="px-3.5 pb-3 flex items-center justify-between text-[11px] text-gray-500 border-t border-gray-100 pt-2.5">
-                          <span className="flex items-center font-medium"><MapPin size={12} className="mr-1 text-orange-600" />{item.city || 'Nepal'}</span>
-                          <div className="flex items-center space-x-1.5" onClick={(e) => e.stopPropagation()}>
-                            <span className="text-[10px] text-gray-400">Order: {item.display_order ?? 0}</span>
+                        <div className="flex items-center justify-between border-t border-slate-100 px-4 pb-3.5 pt-3 text-xs text-slate-500">
+                          <span className="flex min-w-0 items-center font-medium"><MapPin size={13} className="mr-1.5 shrink-0 text-orange-600" /><span className="truncate">{item.city || 'Nepal'}</span></span>
+                          <div className="ml-2 flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
                             {canModify && (
-                              <div className="flex items-center space-x-1">
+                              <div className="flex items-center gap-1">
                                 {isEditor && (
-                                  <button onClick={() => openEditModal(item)} className="text-blue-500 bg-blue-50 p-1 rounded-md" title="Edit">
+                                  <button onClick={() => openEditModal(item)} className="rounded-lg bg-blue-50 p-1.5 text-blue-600 transition hover:bg-blue-100" title="Edit">
                                     <Edit3 size={12} />
                                   </button>
                                 )}
                                 {canDelete && (
-                                  <button onClick={(e) => handleDeleteListing(e, item)} className="text-red-500 bg-red-50 p-1 rounded-md" title="Delete">
+                                  <button onClick={(e) => handleDeleteListing(e, item)} className="rounded-lg bg-rose-50 p-1.5 text-rose-600 transition hover:bg-rose-100" title="Delete">
                                     <Trash2 size={12} />
                                   </button>
                                 )}
                               </div>
                             )}
+                            <span className="flex items-center gap-1 text-[11px] font-bold text-orange-700">Details <ArrowRight size={13} /></span>
                           </div>
                         </div>
                       </div>
