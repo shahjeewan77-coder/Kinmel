@@ -1,6 +1,67 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw } from 'lucide-react';
+
+function ImageSlider({ images, heightClass = 'h-40 md:h-48', onCardClick }) {
+  const [currentIndex, setCurrentIndex] = useState(0);
+  const [isVisible, setIsVisible] = useState(false);
+  const sliderRef = useRef(null);
+  const validImages = images && images.length > 0 ? images : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30'];
+
+  useEffect(() => {
+    const slider = sliderRef.current;
+    if (!slider) return;
+
+    if (!('IntersectionObserver' in window)) {
+      setIsVisible(true);
+      return;
+    }
+
+    const observer = new IntersectionObserver(([entry]) => {
+      setIsVisible(entry.isIntersecting);
+    }, { rootMargin: '100px' });
+    observer.observe(slider);
+
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (validImages.length <= 1 || !isVisible) return;
+    const interval = setInterval(() => {
+      setCurrentIndex((prev) => (prev + 1) % validImages.length);
+    }, 4000);
+    return () => clearInterval(interval);
+  }, [validImages.length, isVisible]);
+
+  const handleBoxClick = (e) => {
+    e.stopPropagation();
+    if (validImages.length > 1) {
+      setCurrentIndex((prev) => (prev + 1) % validImages.length);
+    }
+    if (onCardClick) onCardClick();
+  };
+
+  return (
+    <div
+      ref={sliderRef}
+      onClick={handleBoxClick}
+      className={`relative ${heightClass} bg-gray-100 overflow-hidden cursor-pointer group`}
+    >
+      <img
+        src={validImages[currentIndex]}
+        alt="Listing slide"
+        loading="lazy"
+        decoding="async"
+        className="w-full h-full object-cover transition-opacity duration-300"
+      />
+      {validImages.length > 1 && (
+        <div className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded-full font-bold opacity-80 group-hover:opacity-100 transition shadow">
+          📷 {currentIndex + 1}/{validImages.length} (Click for Next)
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function App() {
   const [user, setUser] = useState(null);
@@ -686,36 +747,39 @@ export default function App() {
   const isEditor = userRole === 'editor' || isAdmin;
   const isPrivileged = isOwner || isAdmin || isEditor || userRole === 'responder';
 
-  const filteredListings = listings.filter((item) => {
-    if (!isPrivileged && !item.is_approved) return false;
+  const filteredListings = useMemo(() => {
+    const query = searchTerm.toLowerCase();
+    const now = Date.now();
 
-    if (item.status === 'Sold' && item.sold_at) {
-      const soldTime = new Date(item.sold_at).getTime();
-      const now = new Date().getTime();
-      const hoursPassed = (now - soldTime) / (1000 * 60 * 60);
-      if (hoursPassed > 24) return false;
-    }
+    return listings.filter((item) => {
+      if (!isPrivileged && !item.is_approved) return false;
 
-    const isRentalMode = appMode === 'rental';
-    const itemIsRental = item.category?.startsWith('Rental:');
-    
-    if (isRentalMode && !itemIsRental && item.category !== 'All') return false;
-    if (!isRentalMode && itemIsRental) return false;
+      if (item.status === 'Sold' && item.sold_at) {
+        const soldTime = new Date(item.sold_at).getTime();
+        if ((now - soldTime) / (1000 * 60 * 60) > 24) return false;
+      }
 
-    const matchesCategory = selectedCategory === 'All' || item.category?.includes(selectedCategory);
-    const matchesSearch = item.title?.toLowerCase().includes(searchTerm.toLowerCase()) || 
-                          item.city?.toLowerCase().includes(searchTerm.toLowerCase());
-    return matchesCategory && matchesSearch;
-  }).sort((a, b) => {
-    if (a.is_urgent && !b.is_urgent) return -1;
-    if (!a.is_urgent && b.is_urgent) return 1;
+      const isRentalMode = appMode === 'rental';
+      const itemIsRental = item.category?.startsWith('Rental:');
 
-    const orderA = a.display_order ?? 0;
-    const orderB = b.display_order ?? 0;
-    if (orderA !== orderB) return orderA - orderB;
+      if (isRentalMode && !itemIsRental && item.category !== 'All') return false;
+      if (!isRentalMode && itemIsRental) return false;
 
-    return new Date(b.created_at) - new Date(a.created_at);
-  });
+      const matchesCategory = selectedCategory === 'All' || item.category?.includes(selectedCategory);
+      const matchesSearch = item.title?.toLowerCase().includes(query) ||
+                            item.city?.toLowerCase().includes(query);
+      return matchesCategory && matchesSearch;
+    }).sort((a, b) => {
+      if (a.is_urgent && !b.is_urgent) return -1;
+      if (!a.is_urgent && b.is_urgent) return 1;
+
+      const orderA = a.display_order ?? 0;
+      const orderB = b.display_order ?? 0;
+      if (orderA !== orderB) return orderA - orderB;
+
+      return new Date(b.created_at) - new Date(a.created_at);
+    });
+  }, [listings, isPrivileged, appMode, selectedCategory, searchTerm]);
 
   const pendingListings = listings.filter(item => !item.is_approved);
   const myUserListings = listings.filter(item => user && item.user_id === user.id);
@@ -726,45 +790,6 @@ export default function App() {
     const logDate = new Date(log.created_at).toISOString().split('T')[0];
     return logDate === clickDateFilter;
   });
-
-  const ImageSlider = ({ images, heightClass = "h-40 md:h-48", onCardClick }) => {
-    const [currentIndex, setCurrentIndex] = useState(0);
-    const validImages = images && images.length > 0 ? images : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30'];
-
-    useEffect(() => {
-      if (validImages.length <= 1) return;
-      const interval = setInterval(() => {
-        setCurrentIndex((prev) => (prev + 1) % validImages.length);
-      }, 4000);
-      return () => clearInterval(interval);
-    }, [validImages.length]);
-
-    const handleBoxClick = (e) => {
-      e.stopPropagation();
-      if (validImages.length > 1) {
-        setCurrentIndex((prev) => (prev + 1) % validImages.length);
-      }
-      if (onCardClick) onCardClick();
-    };
-
-    return (
-      <div 
-        onClick={handleBoxClick}
-        className={`relative ${heightClass} bg-gray-100 overflow-hidden cursor-pointer group`}
-      >
-        <img 
-          src={validImages[currentIndex]} 
-          alt="Listing slide" 
-          className="w-full h-full object-cover transition-opacity duration-300" 
-        />
-        {validImages.length > 1 && (
-          <div className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded-full font-bold opacity-80 group-hover:opacity-100 transition shadow">
-            📷 {currentIndex + 1}/{validImages.length} (Click for Next)
-          </div>
-        )}
-      </div>
-    );
-  };
 
   if (!appMode && currentView === 'marketplace') {
     return (
@@ -1302,7 +1327,7 @@ export default function App() {
                       <div 
                         key={item.id} 
                         onClick={() => handleCardClick(item)}
-                        className={`bg-white rounded-2xl border border-gray-200/80 overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between cursor-pointer group ${isSold ? 'opacity-80' : ''}`}
+                        className={`listing-card bg-white rounded-2xl border border-gray-200/80 overflow-hidden shadow-xs hover:shadow-md transition-all duration-300 flex flex-col justify-between cursor-pointer group ${isSold ? 'opacity-80' : ''}`}
                       >
                         <div>
                           <div className="relative">
