@@ -63,6 +63,12 @@ function ImageSlider({ images, heightClass = 'h-40 md:h-48', onCardClick }) {
   );
 }
 
+const ASSIGNABLE_TEAM_ROLES = [
+  { value: 'admin', label: 'Admin' },
+  { value: 'editor', label: 'Editor' },
+  { value: 'responder', label: 'Responder' },
+];
+
 export default function App() {
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState('user');
@@ -70,6 +76,7 @@ export default function App() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
+  const [sortMode, setSortMode] = useState('recommended');
 
   // Load appMode with a strict 5-minute inactivity check using sessionStorage
   const [appMode, setAppMode] = useState(() => {
@@ -111,6 +118,9 @@ export default function App() {
 
   // Team Roles State for Directory Management
   const [teamMembers, setTeamMembers] = useState([]);
+  const [loadingTeamMembers, setLoadingTeamMembers] = useState(false);
+  const [teamMembersError, setTeamMembersError] = useState('');
+  const [updatingMemberId, setUpdatingMemberId] = useState(null);
 
   // Install Prompt State
   const [deferredPrompt, setDeferredPrompt] = useState(null);
@@ -400,15 +410,41 @@ export default function App() {
 
   async function fetchTeamMembers() {
     try {
-      const { data, error } = await supabase
-        .from('user_roles')
-        .select('*')
-        .order('role', { ascending: true });
+      setLoadingTeamMembers(true);
+      setTeamMembersError('');
 
-      if (error) throw error;
-      setTeamMembers(data || []);
+      const [rolesResult, invitationsResult] = await Promise.all([
+        supabase
+          .from('user_roles')
+          .select('id, email, role')
+          .neq('role', 'user')
+          .order('role', { ascending: true }),
+        supabase
+          .from('team_invitations')
+          .select('email, role')
+          .eq('used', false)
+          .order('email', { ascending: true }),
+      ]);
+
+      if (rolesResult.error) throw rolesResult.error;
+      if (invitationsResult.error) throw invitationsResult.error;
+
+      const members = rolesResult.data || [];
+      const memberEmails = new Set(members.map((member) => member.email?.toLowerCase()));
+      const pendingInvitations = (invitationsResult.data || [])
+        .filter((invitation) => !memberEmails.has(invitation.email.toLowerCase()))
+        .map((invitation) => ({
+          ...invitation,
+          id: `invite:${invitation.email}`,
+          isPending: true,
+        }));
+
+      setTeamMembers([...members, ...pendingInvitations]);
     } catch (err) {
       console.error('Error fetching team members:', err.message);
+      setTeamMembersError(err.message || 'Unable to load team roles.');
+    } finally {
+      setLoadingTeamMembers(false);
     }
   }
 
@@ -672,34 +708,28 @@ export default function App() {
   const handleAssignRoleFromApp = async (e) => {
     e.preventDefault();
     if (!isOwner) return alert('Only the Owner can assign roles.');
-    if (!targetEmail) return alert('Please enter an email address.');
+    const email = targetEmail.trim().toLowerCase();
+    if (!email) return alert('Please enter an email address.');
+    if (!ASSIGNABLE_TEAM_ROLES.some((role) => role.value === assignedRoleSelect)) {
+      return alert('Please select a valid team role.');
+    }
 
     try {
       setUpdatingRole(true);
-      
-      const { data: userData } = await supabase
-        .from('user_roles')
-        .select('id')
-        .eq('email', targetEmail.trim().toLowerCase())
-        .maybeSingle();
 
-      let targetUserId = userData?.id;
+      const { data: roleAssigned, error } = await supabase.rpc('assign_team_role_by_email', {
+        p_email: email,
+        p_role: assignedRoleSelect,
+      });
+      if (error) throw error;
 
-      if (!targetUserId) {
-        return alert('User must sign into Kinmel Nepal with this email at least once before assigning a role!');
-      }
-
-      const { error: upsertError } = await supabase
-        .from('user_roles')
-        .upsert([
-          { id: targetUserId, email: targetEmail.trim().toLowerCase(), role: assignedRoleSelect }
-        ], { onConflict: ['id'] });
-
-      if (upsertError) throw upsertError;
-
-      alert(`Successfully assigned role '${assignedRoleSelect}' to ${targetEmail}!`);
+      await fetchTeamMembers();
       setTargetEmail('');
-      fetchTeamMembers();
+      alert(
+        roleAssigned
+          ? `Successfully assigned the ${assignedRoleSelect} role to ${email}.`
+          : `The ${assignedRoleSelect} role is ready for ${email} and will be applied when they first sign in.`
+      );
     } catch (err) {
       alert('Error updating role: ' + err.message);
     } finally {
@@ -707,35 +737,54 @@ export default function App() {
     }
   };
 
-  const handleUpdateMemberRole = async (memberId, newRole) => {
+  const handleUpdateMemberRole = async (member, newRole) => {
     if (!isOwner) return alert('Only the Owner can modify roles.');
+    const memberRoles = member.isPending
+      ? ASSIGNABLE_TEAM_ROLES.map((role) => role.value)
+      : ['owner', ...ASSIGNABLE_TEAM_ROLES.map((role) => role.value), 'user'];
+    if (!memberRoles.includes(newRole)) return alert('Please select a valid team role.');
+    if (member.id === user?.id && member.role === 'owner' && newRole !== 'owner') {
+      return alert('You cannot remove your own Owner role.');
+    }
+
     try {
-      const { error } = await supabase
-        .from('user_roles')
-        .update({ role: newRole })
-        .eq('id', memberId);
+      setUpdatingMemberId(member.id);
+      const { error } = member.isPending
+        ? await supabase.rpc('assign_team_role_by_email', {
+            p_email: member.email,
+            p_role: newRole,
+          })
+        : await supabase.rpc('update_team_member_role', {
+            p_target_id: member.id,
+            p_role: newRole,
+          });
 
       if (error) throw error;
-      alert('Role updated successfully!');
-      fetchTeamMembers();
+      await fetchTeamMembers();
+      alert(`Role for ${member.email} updated to ${newRole}.`);
     } catch (err) {
       alert('Error updating role: ' + err.message);
+    } finally {
+      setUpdatingMemberId(null);
     }
   };
 
-  const handleDeleteTeamMember = async (memberId, memberEmail) => {
+  const handleDeleteTeamMember = async (member) => {
     if (!isOwner) return alert('Only the Owner can remove team members.');
-    if (!confirm(`Are you sure you want to remove role permissions for ${memberEmail}?`)) return;
+    if (member.id === user?.id && member.role === 'owner') {
+      return alert('You cannot remove your own Owner role.');
+    }
+    if (!confirm(`Remove ${member.role} access for ${member.email}?`)) return;
 
     try {
-      const { error } = await supabase
-        .from('user_roles')
-        .delete()
-        .eq('id', memberId);
+      const { error } = await supabase.rpc('remove_team_member', {
+        p_target_id: member.isPending ? null : member.id,
+        p_target_email: member.email,
+      });
 
       if (error) throw error;
-      alert('Team member role removed successfully!');
-      fetchTeamMembers();
+      await fetchTeamMembers();
+      alert(`Role access removed for ${member.email}.`);
     } catch (err) {
       alert('Error removing member: ' + err.message);
     }
@@ -770,6 +819,10 @@ export default function App() {
                             item.city?.toLowerCase().includes(query);
       return matchesCategory && matchesSearch;
     }).sort((a, b) => {
+      if (sortMode === 'price-low') return (a.price ?? 0) - (b.price ?? 0);
+      if (sortMode === 'price-high') return (b.price ?? 0) - (a.price ?? 0);
+      if (sortMode === 'newest') return new Date(b.created_at) - new Date(a.created_at);
+
       if (a.is_urgent && !b.is_urgent) return -1;
       if (!a.is_urgent && b.is_urgent) return 1;
 
@@ -779,7 +832,7 @@ export default function App() {
 
       return new Date(b.created_at) - new Date(a.created_at);
     });
-  }, [listings, isPrivileged, appMode, selectedCategory, searchTerm]);
+  }, [listings, isPrivileged, appMode, selectedCategory, searchTerm, sortMode]);
 
   const pendingListings = listings.filter(item => !item.is_approved);
   const myUserListings = listings.filter(item => user && item.user_id === user.id);
@@ -1197,69 +1250,91 @@ export default function App() {
           </div>
 
           {isOwner && (
-            <div className="bg-white rounded-2xl border border-gray-200 shadow-xs overflow-hidden mb-6 p-4 md:p-6">
-              <h3 className="font-bold text-gray-900 text-sm md:text-base mb-1 flex items-center">
-                <Users size={16} className="mr-2 text-orange-600" /> Quick Team Role Manager
+            <div className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm md:p-6">
+              <h3 className="mb-1 flex items-center text-sm font-bold text-slate-900 md:text-base">
+                <Users size={17} className="mr-2 text-orange-600" /> Team access
               </h3>
-              <p className="text-xs text-gray-500 mb-4">Assign team roles by email after members sign in once.</p>
+              <p className="mb-4 text-xs leading-5 text-slate-500">
+                Grant access to registered members or prepare a role for someone joining later.
+              </p>
               
-              <form onSubmit={handleAssignRoleFromApp} className="flex flex-col sm:flex-row gap-2.5 mb-4">
+              <form onSubmit={handleAssignRoleFromApp} className="mb-5 flex flex-col gap-2.5 sm:flex-row">
                 <input 
                   type="email" 
                   required 
-                  placeholder="team-member@gmail.com" 
+                  placeholder="Email address"
+                  aria-label="Team member email"
                   value={targetEmail}
                   onChange={(e) => setTargetEmail(e.target.value)}
-                  className="flex-1 border rounded-xl px-3.5 py-2 text-xs md:text-sm bg-gray-50 outline-none focus:ring-2 focus:ring-orange-500" 
+                  className="min-w-0 flex-1 rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm outline-none transition placeholder:text-slate-400 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-100"
                 />
                 <select 
+                  aria-label="Role to grant"
                   value={assignedRoleSelect}
                   onChange={(e) => setAssignedRoleSelect(e.target.value)}
-                  className="border rounded-xl px-3 py-2 text-xs md:text-sm bg-gray-50 outline-none focus:ring-2 focus:ring-orange-500"
+                  className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm font-semibold text-slate-700 outline-none focus:border-orange-300 focus:ring-4 focus:ring-orange-100"
                 >
-                  <option value="admin">Admin</option>
-                  <option value="editor">Editor</option>
-                  <option value="responder">Responder</option>
+                  {ASSIGNABLE_TEAM_ROLES.map((role) => (
+                    <option key={role.value} value={role.value}>{role.label}</option>
+                  ))}
                 </select>
                 <button 
                   type="submit" 
                   disabled={updatingRole}
-                  className="bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold px-5 py-2.5 rounded-xl transition whitespace-nowrap"
+                  className="whitespace-nowrap rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700 disabled:cursor-not-allowed disabled:opacity-60"
                 >
-                  {updatingRole ? 'Updating...' : 'Assign'}
+                  {updatingRole ? 'Saving…' : 'Grant access'}
                 </button>
               </form>
 
-              <div className="border rounded-xl overflow-hidden mt-4">
-                <div className="bg-gray-50 px-3.5 py-2.5 border-b text-[10px] md:text-xs font-bold text-gray-500 uppercase tracking-wider flex justify-between">
-                  <span>Team Email</span>
-                  <span>Role / Actions</span>
+              <div className="overflow-hidden rounded-xl border border-slate-200">
+                <div className="flex justify-between border-b border-slate-200 bg-slate-50 px-3.5 py-2.5 text-[10px] font-bold uppercase tracking-wider text-slate-500 md:text-xs">
+                  <span>Team member</span>
+                  <span>Role and actions</span>
                 </div>
-                {teamMembers.length === 0 ? (
-                  <div className="p-4 text-center text-xs text-gray-400">
-                    <button onClick={fetchTeamMembers} className="text-orange-600 underline font-semibold">Click to load team directory</button>
+                {teamMembersError ? (
+                  <div className="flex flex-col items-center gap-2 p-5 text-center">
+                    <p className="text-xs font-medium text-rose-700">Could not load team access: {teamMembersError}</p>
+                    <button type="button" onClick={fetchTeamMembers} className="text-xs font-bold text-orange-700 hover:text-orange-800">Try again</button>
+                  </div>
+                ) : loadingTeamMembers ? (
+                  <div className="p-5 text-center text-xs font-medium text-slate-500">Loading team access…</div>
+                ) : teamMembers.length === 0 ? (
+                  <div className="p-5 text-center text-xs text-slate-500">
+                    No team roles or pending access grants.
                   </div>
                 ) : (
-                  <div className="divide-y text-xs">
+                  <div className="divide-y divide-slate-100 text-xs">
                     {teamMembers.map(member => (
-                      <div key={member.id} className="px-3.5 py-2.5 flex items-center justify-between hover:bg-gray-50/50">
-                        <span className="font-medium text-gray-800 truncate max-w-[180px] md:max-w-xs">{member.email || member.id}</span>
-                        <div className="flex items-center space-x-2">
-                          <select 
+                      <div key={member.id} className="flex items-center justify-between gap-3 px-3.5 py-3 transition hover:bg-slate-50/70">
+                        <div className="min-w-0">
+                          <span className="block truncate font-semibold text-slate-800">{member.email || member.id}</span>
+                          <span className={`mt-1 inline-flex rounded-full px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide ${member.isPending ? 'bg-amber-50 text-amber-700' : 'bg-emerald-50 text-emerald-700'}`}>
+                            {member.isPending ? 'Pending sign-in' : 'Active'}
+                          </span>
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          <select
+                            aria-label={`Role for ${member.email}`}
                             value={member.role}
-                            onChange={(e) => handleUpdateMemberRole(member.id, e.target.value)}
-                            className="border rounded-lg px-2 py-1 text-[10px] md:text-xs font-semibold bg-white outline-none"
+                            disabled={updatingMemberId === member.id || (member.id === user?.id && member.role === 'owner')}
+                            onChange={(e) => handleUpdateMemberRole(member, e.target.value)}
+                            className="max-w-32 rounded-lg border border-slate-200 bg-white px-2 py-2 text-[10px] font-semibold text-slate-700 outline-none transition focus:border-orange-300 focus:ring-2 focus:ring-orange-100 disabled:cursor-not-allowed disabled:bg-slate-100 md:max-w-none md:text-xs"
                           >
-                            <option value="owner">Owner</option>
-                            <option value="admin">Admin</option>
-                            <option value="editor">Editor</option>
-                            <option value="responder">Responder</option>
+                            {!member.isPending && <option value="owner">Owner</option>}
+                            {ASSIGNABLE_TEAM_ROLES.map((role) => (
+                              <option key={role.value} value={role.value}>{role.label}</option>
+                            ))}
+                            {!member.isPending && <option value="user">Standard user</option>}
                           </select>
                           <button 
-                            onClick={() => handleDeleteTeamMember(member.id, member.email)}
-                            className="text-red-500 hover:text-red-700 p-1 rounded-lg bg-red-50 transition"
+                            type="button"
+                            aria-label={`Remove ${member.email} role`}
+                            disabled={member.id === user?.id && member.role === 'owner'}
+                            onClick={() => handleDeleteTeamMember(member)}
+                            className="rounded-lg bg-rose-50 p-2 text-rose-600 transition hover:bg-rose-100 disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            <Trash2 size={12} />
+                            <Trash2 size={14} />
                           </button>
                         </div>
                       </div>
@@ -1352,9 +1427,22 @@ export default function App() {
                   {selectedCategory === 'All' ? `All ${appMode === 'rental' ? 'Rental' : 'Buy/Sell'} Items` : `${selectedCategory}`}
                   </h2>
                 </div>
-                <span className="shrink-0 rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm">
-                  {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
-                </span>
+                <div className="flex shrink-0 items-center gap-2">
+                  <select
+                    aria-label="Sort listings"
+                    value={sortMode}
+                    onChange={(event) => setSortMode(event.target.value)}
+                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 shadow-sm outline-none transition focus:border-orange-300 focus:ring-2 focus:ring-orange-100"
+                  >
+                    <option value="recommended">Recommended</option>
+                    <option value="newest">Newest first</option>
+                    <option value="price-low">Price: low to high</option>
+                    <option value="price-high">Price: high to low</option>
+                  </select>
+                  <span className="hidden rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm sm:inline">
+                    {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
+                  </span>
+                </div>
               </div>
 
               {loading ? (
