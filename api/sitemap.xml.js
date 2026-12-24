@@ -1,6 +1,10 @@
-import { createClient } from '@supabase/supabase-js';
-
-const SITE_URL = 'https://www.kenmeal.com';
+import {
+  displayCategory,
+  MARKETPLACE_CATEGORIES,
+  slugify,
+  SITE_URL,
+} from '../src/seo.js';
+import { createPublicSupabaseClient, getActiveListings } from '../lib/seoData.js';
 
 function escapeXml(value = '') {
   return String(value)
@@ -12,70 +16,59 @@ function escapeXml(value = '') {
 }
 
 export default async function handler(req, res) {
-  const supabaseUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL;
-  const supabaseKey =
-    process.env.SUPABASE_SERVICE_ROLE_KEY ||
-    process.env.VITE_SUPABASE_ANON_KEY ||
-    process.env.SUPABASE_ANON_KEY;
-
-  if (!supabaseUrl || !supabaseKey) {
-    res.status(500).send('Missing Supabase environment variables');
+  if (req.method !== 'GET' && req.method !== 'HEAD') {
+    res.setHeader('Allow', 'GET, HEAD');
+    res.status(405).send('Method not allowed');
     return;
   }
 
-  const supabase = createClient(supabaseUrl, supabaseKey);
+  try {
+    const listings = await getActiveListings(createPublicSupabaseClient());
+    const pagePaths = new Set(['/']);
+    MARKETPLACE_CATEGORIES.forEach((category) => {
+      pagePaths.add(`/category/${slugify(category)}`);
+    });
 
-  // Fetch approved, non-sold (or active) listings
-  const { data: listings, error } = await supabase
-    .from('listings')
-    .select('id, updated_at, created_at, status, is_approved')
-    .eq('is_approved', true)
-    .neq('status', 'Sold')
-    .order('created_at', { ascending: false });
+    listings.forEach((listing) => {
+      const category = displayCategory(listing.category);
+      const categorySlug = slugify(category);
+      const citySlug = slugify(listing.city || '');
 
-  if (error) {
-    console.error('Sitemap query error:', error.message);
-    res.status(500).send('Error generating sitemap');
-    return;
-  }
+      pagePaths.add(`/listing/${encodeURIComponent(listing.id)}`);
+      if (categorySlug) pagePaths.add(`/category/${categorySlug}`);
+      if (citySlug) pagePaths.add(`/location/${citySlug}`);
+    });
 
-  const staticPages = [
-    { path: '/', changefreq: 'daily', priority: '1.0' }
-  ];
-
-  const staticUrlsXml = staticPages
-    .map(
-      (page) => `  <url>
-    <loc>${escapeXml(`${SITE_URL}${page.path}`)}</loc>
-    <changefreq>${page.changefreq}</changefreq>
-    <priority>${page.priority}</priority>
-  </url>`
-    )
-    .join('\n');
-
-  const listingUrlsXml = (listings || [])
-    .map((item) => {
-      const lastModRaw = item.updated_at || item.created_at;
-      const lastModTag = lastModRaw
-        ? `\n    <lastmod>${escapeXml(new Date(lastModRaw).toISOString())}</lastmod>`
-        : '';
-
-      return `  <url>
-    <loc>${escapeXml(`${SITE_URL}/listing/${encodeURIComponent(item.id)}`)}</loc>${lastModTag}
-    <changefreq>daily</changefreq>
-    <priority>0.8</priority>
+    const listingDates = new Map(
+      listings.map((listing) => [
+        `/listing/${encodeURIComponent(listing.id)}`,
+        listing.created_at,
+      ])
+    );
+    const urlsXml = [...pagePaths]
+      .map((path) => {
+        const lastModRaw = listingDates.get(path);
+        const lastMod = lastModRaw && Number.isFinite(new Date(lastModRaw).getTime())
+          ? `\n    <lastmod>${new Date(lastModRaw).toISOString()}</lastmod>`
+          : '';
+        return `  <url>
+    <loc>${escapeXml(`${SITE_URL}${path}`)}</loc>${lastMod}
+    <changefreq>${path.startsWith('/listing/') ? 'daily' : 'weekly'}</changefreq>
+    <priority>${path === '/' ? '1.0' : path.startsWith('/listing/') ? '0.8' : '0.7'}</priority>
   </url>`;
-    })
-    .join('\n');
+      })
+      .join('\n');
 
-  const xml = `<?xml version="1.0" encoding="UTF-8"?>
+    const xml = `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
-${staticUrlsXml}
-${listingUrlsXml ? `\n${listingUrlsXml}` : ''}
+${urlsXml}
 </urlset>`;
 
-  res.setHeader('Content-Type', 'application/xml; charset=utf-8');
-  // Cache for 5 minutes on Vercel's edge, serving stale briefly while revalidating
-  res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
-  res.status(200).send(xml);
+    res.setHeader('Content-Type', 'application/xml; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
+    res.status(200).send(req.method === 'HEAD' ? '' : xml);
+  } catch (error) {
+    console.error('Error generating sitemap:', error.message);
+    res.status(500).send('Error generating sitemap');
+  }
 }

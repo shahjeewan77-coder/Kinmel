@@ -1,137 +1,53 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw } from 'lucide-react';
+import {
+  canonicalUrl,
+  categoryFromSlug,
+  categoryPageMetadata,
+  displayCategory,
+  getListingImages,
+  listingCondition,
+  listingPageMetadata,
+  slugify,
+  SITE_URL,
+} from './seo';
+import { decodePathSegment, getRouteSelection } from './routing';
+import { getListingStatus, isListingVisible } from './listingUtils';
+import ListingCard, { ImageSlider } from './components/ListingCard';
+import PrivacyPolicyPage from './components/PrivacyPolicyPage';
 
-function PrivacyPolicyPage({ onBack }) {
-  return (
-    <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
-      <header className="border-b border-slate-200 bg-white">
-        <div className="mx-auto flex max-w-4xl items-center justify-between px-5 py-5">
-          <button type="button" onClick={onBack} className="text-sm font-bold text-orange-700 transition hover:text-orange-800">
-            &larr; Back to Kinmel
-          </button>
-          <div className="text-sm font-black">Kinmel Nepal</div>
-        </div>
-      </header>
-      <main className="mx-auto max-w-4xl px-5 py-10 md:py-14">
-        <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:p-10">
-          <h1 className="text-3xl font-black tracking-tight md:text-4xl">Privacy Policy</h1>
-          <p className="mt-2 text-sm font-medium text-slate-500">Effective Date: December 2026</p>
-          <div className="mt-8 space-y-8 text-sm leading-7 text-slate-700 md:text-base">
-            <p>
-              Kinmel Nepal ("we," "our," or "us") operates the online marketplace at{' '}
-              <a className="font-semibold text-orange-700 underline" href="https://kenmeal.com">https://kenmeal.com</a>.
-              This Privacy Policy explains how we collect, use, and protect your personal information when you use our platform.
-            </p>
-            <section>
-              <h2 className="text-xl font-bold text-slate-900">1. Information We Collect</h2>
-              <p className="mt-2">When you sign in using Google Login (powered by Supabase) or use our marketplace, we may collect:</p>
-              <ul className="mt-3 list-disc space-y-2 pl-6">
-                <li><strong>Account Information:</strong> Your name, email address, and profile picture from your Google account.</li>
-                <li><strong>Contact Information:</strong> Your phone number and location details that you voluntarily provide when posting a listing or contacting a seller or buyer.</li>
-                <li><strong>Listing &amp; Usage Data:</strong> Information, photos, and descriptions included in the ads you post on Kinmel Nepal.</li>
-              </ul>
-            </section>
-            <section>
-              <h2 className="text-xl font-bold text-slate-900">2. How We Use Your Information</h2>
-              <p className="mt-2">We use your information to:</p>
-              <ul className="mt-3 list-disc space-y-2 pl-6">
-                <li>Authenticate your account and keep your login secure.</li>
-                <li>Display your listings and allow buyers and sellers to communicate.</li>
-                <li>Prevent fraud, spam, and unauthorized activity.</li>
-                <li>Provide customer support and notify you about important account updates.</li>
-              </ul>
-              <p className="mt-3 font-semibold text-slate-900">We do not sell, rent, or trade your personal information to third parties.</p>
-            </section>
-            <section>
-              <h2 className="text-xl font-bold text-slate-900">3. Data Storage &amp; Security</h2>
-              <p className="mt-2">Your data is securely stored and managed using Supabase authentication and database services, along with industry-standard HTTPS encryption.</p>
-            </section>
-            <section>
-              <h2 className="text-xl font-bold text-slate-900">4. Data Deletion &amp; Your Rights</h2>
-              <p className="mt-2">You may access, update, or delete your personal information and listings at any time. To request complete deletion of your account and associated data, email:</p>
-              <p className="mt-3">
-                <strong>Email:</strong>{' '}
-                <a className="font-semibold text-orange-700 underline" href="mailto:shahjeewan77@gmail.com">shahjeewan77@gmail.com</a>
-                <br />
-                <strong>Subject:</strong> Data Deletion Request - Kinmel Nepal
-              </p>
-              <p className="mt-3">We will review and process your request and remove your data from our active systems within a reasonable timeframe.</p>
-            </section>
-            <section>
-              <h2 className="text-xl font-bold text-slate-900">5. Contact Us</h2>
-              <p className="mt-2">
-                If you have questions about this Privacy Policy, contact us at{' '}
-                <a className="font-semibold text-orange-700 underline" href="mailto:shahjeewan77@gmail.com">shahjeewan77@gmail.com</a>.
-              </p>
-            </section>
-          </div>
-        </article>
-      </main>
-      <footer className="border-t bg-white py-5 text-center text-xs text-slate-500">&copy; 2026 Kinmel Nepal</footer>
-    </div>
-  );
+function updateMeta(selector, attributes) {
+  let element = document.head.querySelector(selector);
+  if (!element) {
+    element = document.createElement('meta');
+    document.head.appendChild(element);
+  }
+  Object.entries(attributes).forEach(([name, value]) => element.setAttribute(name, value));
 }
 
-function ImageSlider({ images, heightClass = 'h-40 md:h-48', onCardClick }) {
-  const [currentIndex, setCurrentIndex] = useState(0);
-  const [isVisible, setIsVisible] = useState(false);
-  const sliderRef = useRef(null);
-  const validImages = images && images.length > 0 ? images : ['https://images.unsplash.com/photo-1523275335684-37898b6baf30'];
+function updateLink(rel, href) {
+  let element = document.head.querySelector(`link[rel="${rel}"]`);
+  if (!element) {
+    element = document.createElement('link');
+    element.rel = rel;
+    document.head.appendChild(element);
+  }
+  element.href = href;
+}
 
-  useEffect(() => {
-    const slider = sliderRef.current;
-    if (!slider) return;
+function interceptNavigation(event, navigate) {
+  if (
+    event.button !== 0
+    || event.metaKey
+    || event.ctrlKey
+    || event.shiftKey
+    || event.altKey
+    || (event.currentTarget.target && event.currentTarget.target !== '_self')
+  ) return;
 
-    if (!('IntersectionObserver' in window)) {
-      setIsVisible(true);
-      return;
-    }
-
-    const observer = new IntersectionObserver(([entry]) => {
-      setIsVisible(entry.isIntersecting);
-    }, { rootMargin: '100px' });
-    observer.observe(slider);
-
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (validImages.length <= 1 || !isVisible) return;
-    const interval = setInterval(() => {
-      setCurrentIndex((prev) => (prev + 1) % validImages.length);
-    }, 4000);
-    return () => clearInterval(interval);
-  }, [validImages.length, isVisible]);
-
-  const handleBoxClick = (e) => {
-    e.stopPropagation();
-    if (validImages.length > 1) {
-      setCurrentIndex((prev) => (prev + 1) % validImages.length);
-    }
-    if (onCardClick) onCardClick();
-  };
-
-  return (
-    <div
-      ref={sliderRef}
-      onClick={handleBoxClick}
-      className={`relative ${heightClass} bg-gray-100 overflow-hidden cursor-pointer group`}
-    >
-      <img
-        src={validImages[currentIndex]}
-        alt="Listing slide"
-        loading="lazy"
-        decoding="async"
-        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
-      />
-      {validImages.length > 1 && (
-        <div className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded-full font-bold opacity-80 group-hover:opacity-100 transition shadow">
-          📷 {currentIndex + 1}/{validImages.length} (Click for Next)
-        </div>
-      )}
-    </div>
-  );
+  event.preventDefault();
+  navigate();
 }
 
 const ASSIGNABLE_TEAM_ROLES = [
@@ -141,17 +57,20 @@ const ASSIGNABLE_TEAM_ROLES = [
 ];
 
 export default function App() {
+  const initialRoute = getRouteSelection(window.location.pathname);
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState('user');
   const [isPrivacyPage, setIsPrivacyPage] = useState(window.location.pathname === '/privacy-policy');
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
-  const [selectedCategory, setSelectedCategory] = useState('All');
+  const [selectedCategory, setSelectedCategory] = useState(initialRoute.category);
+  const [selectedLocation, setSelectedLocation] = useState(initialRoute.location);
   const [sortMode, setSortMode] = useState('recommended');
 
   // Load appMode with a strict 5-minute inactivity check using sessionStorage
   const [appMode, setAppMode] = useState(() => {
+    if (/^\/(listing|category|location)\//.test(window.location.pathname)) return 'buysell';
     const savedMode = sessionStorage.getItem('kinmel_app_mode');
     const savedTime = sessionStorage.getItem('kinmel_mode_timestamp');
     
@@ -175,7 +94,7 @@ export default function App() {
   // State for direct URL listing lookup & Undo feedback
   const [pendingUrlListingId, setPendingUrlListingId] = useState(() => {
     const match = window.location.pathname.match(/^\/listing\/([^/]+)\/?$/);
-    return match ? decodeURIComponent(match[1]) : null;
+    return match ? decodePathSegment(match[1]) : null;
   });
   const [justMarkedSoldId, setJustMarkedSoldId] = useState(null);
   const [updatingSoldId, setUpdatingSoldId] = useState(null);
@@ -357,10 +276,11 @@ export default function App() {
   // Handle browser Back / Forward buttons for /listing/:id URLs
   useEffect(() => {
     const handlePopState = () => {
-      setIsPrivacyPage(window.location.pathname === '/privacy-policy');
-      const match = window.location.pathname.match(/^\/listing\/([^/]+)\/?$/);
+      const pathname = window.location.pathname;
+      setIsPrivacyPage(pathname === '/privacy-policy');
+      const match = pathname.match(/^\/listing\/([^/]+)\/?$/);
       if (match) {
-        const urlId = decodeURIComponent(match[1]);
+        const urlId = decodePathSegment(match[1]);
         const found = listings.find((l) => String(l.id) === String(urlId));
         if (found) {
           setSelectedItem(found);
@@ -370,6 +290,11 @@ export default function App() {
         }
       } else {
         setSelectedItem(null);
+        setPendingUrlListingId(null);
+        const route = getRouteSelection(pathname);
+        setSelectedCategory(route.category);
+        setSelectedLocation(route.location);
+        if (/^\/(category|location)\//.test(pathname)) changeAppMode('buysell');
       }
     };
 
@@ -537,6 +462,28 @@ export default function App() {
 
   const handleCardClick = async (item) => {
     openListingWithUrl(item, { logClick: true, pushState: true });
+  };
+
+  const handleCategoryNavigation = (event, category) => {
+    interceptNavigation(event, () => {
+      const target = `/category/${slugify(category)}`;
+      window.history.pushState({ category }, '', target);
+      setSelectedCategory(category);
+      setSelectedLocation('');
+      changeAppMode('buysell');
+      setCurrentView('marketplace');
+    });
+  };
+
+  const handleLocationNavigation = (event, city) => {
+    interceptNavigation(event, () => {
+      const target = `/location/${slugify(city)}`;
+      window.history.pushState({ city }, '', target);
+      setSelectedCategory('All');
+      setSelectedLocation(slugify(city));
+      changeAppMode('buysell');
+      setCurrentView('marketplace');
+    });
   };
 
   const handleCopyListingLink = (item) => {
@@ -874,23 +821,21 @@ export default function App() {
     const now = Date.now();
 
     return listings.filter((item) => {
-      if (!isPrivileged && !item.is_approved) return false;
-
-      if (item.status === 'Sold' && item.sold_at) {
-        const soldTime = new Date(item.sold_at).getTime();
-        if ((now - soldTime) / (1000 * 60 * 60) > 24) return false;
-      }
+      if (!isListingVisible(item, { isPrivileged, now })) return false;
 
       const isRentalMode = appMode === 'rental';
       const itemIsRental = item.category?.startsWith('Rental:');
 
-      if (isRentalMode && !itemIsRental && item.category !== 'All') return false;
-      if (!isRentalMode && itemIsRental) return false;
+      if (!selectedLocation) {
+        if (isRentalMode && !itemIsRental && item.category !== 'All') return false;
+        if (!isRentalMode && itemIsRental) return false;
+      }
 
       const matchesCategory = selectedCategory === 'All' || item.category?.includes(selectedCategory);
+      const matchesLocation = !selectedLocation || slugify(item.city || '') === selectedLocation;
       const matchesSearch = item.title?.toLowerCase().includes(query) ||
                             item.city?.toLowerCase().includes(query);
-      return matchesCategory && matchesSearch;
+      return matchesCategory && matchesLocation && matchesSearch;
     }).sort((a, b) => {
       if (sortMode === 'price-low') return (a.price ?? 0) - (b.price ?? 0);
       if (sortMode === 'price-high') return (b.price ?? 0) - (a.price ?? 0);
@@ -905,7 +850,7 @@ export default function App() {
 
       return new Date(b.created_at) - new Date(a.created_at);
     });
-  }, [listings, isPrivileged, appMode, selectedCategory, searchTerm, sortMode]);
+  }, [listings, isPrivileged, appMode, selectedCategory, selectedLocation, searchTerm, sortMode]);
 
   const pendingListings = listings.filter(item => !item.is_approved);
   const myUserListings = listings.filter(item => user && item.user_id === user.id);
@@ -917,6 +862,149 @@ export default function App() {
     return logDate === clickDateFilter;
   });
 
+  useEffect(() => {
+    const pathname = window.location.pathname;
+    let title = "Kinmel Nepal — Buy, sell and rent locally";
+    let description = 'Find local classifieds, vehicles, and everyday items for sale across Nepal on Kinmel.';
+    let image;
+    let structuredData = null;
+    let noindex = false;
+    let openGraphType = 'website';
+
+    const listingMatch = pathname.match(/^\/listing\/([^/]+)\/?$/);
+    const categoryMatch = pathname.match(/^\/category\/([^/]+)\/?$/);
+    const locationMatch = pathname.match(/^\/location\/([^/]+)\/?$/);
+
+    if (pathname === '/privacy-policy') {
+      title = 'Privacy Policy | Kinmel Nepal';
+      description = 'Read the Kinmel Nepal privacy policy and learn how marketplace information is handled.';
+    } else if (listingMatch) {
+      const item = selectedItem && String(selectedItem.id) === decodePathSegment(listingMatch[1])
+        ? selectedItem
+        : null;
+      if (item) {
+        const metadata = listingPageMetadata(item);
+        title = metadata.title;
+        description = metadata.description;
+        image = getListingImages(item)[0];
+        openGraphType = 'product';
+        if (!item.is_approved || String(item.status || 'Active').toLowerCase() !== 'active') {
+          noindex = true;
+        } else {
+          structuredData = {
+            '@context': 'https://schema.org',
+            '@type': 'Product',
+            name: item.title,
+            description: item.description || metadata.description,
+            image: getListingImages(item),
+            offers: {
+              '@type': 'Offer',
+              url: metadata.url,
+              price: Number(item.price),
+              priceCurrency: 'NPR',
+              itemCondition: listingCondition(item),
+              availability: 'https://schema.org/InStock',
+            },
+          };
+        }
+      } else {
+        title = 'Listing unavailable | Kinmel Nepal';
+        description = 'This listing is no longer available. Browse active listings on Kinmel Nepal.';
+        noindex = true;
+      }
+    } else if (categoryMatch) {
+      const category = categoryFromSlug(decodePathSegment(categoryMatch[1]));
+      if (category) {
+        ({ title, description } = categoryPageMetadata(category));
+        const categoryListings = filteredListings
+          .filter((item) => item.is_approved
+            && String(item.status || 'Active').toLowerCase() === 'active')
+          .slice(0, 100);
+        structuredData = {
+          '@context': 'https://schema.org',
+          '@type': 'CollectionPage',
+          name: title,
+          description,
+          url: canonicalUrl(pathname, SITE_URL),
+          mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: categoryListings.map((item, index) => ({
+              '@type': 'ListItem',
+              position: index + 1,
+              url: `${SITE_URL}/listing/${encodeURIComponent(item.id)}`,
+              name: item.title,
+            })),
+          },
+        };
+      } else {
+        title = 'Category not found | Kinmel Nepal';
+        noindex = true;
+      }
+    } else if (locationMatch) {
+      const locationSlug = decodePathSegment(locationMatch[1]);
+      const city = listings.find((item) => slugify(item.city || '') === locationSlug)?.city;
+      if (city) {
+        ({ title, description } = categoryPageMetadata('All', city));
+        const locationListings = filteredListings
+          .filter((item) => item.is_approved
+            && String(item.status || 'Active').toLowerCase() === 'active')
+          .slice(0, 100);
+        structuredData = {
+          '@context': 'https://schema.org',
+          '@type': 'CollectionPage',
+          name: title,
+          description,
+          url: canonicalUrl(pathname, SITE_URL),
+          mainEntity: {
+            '@type': 'ItemList',
+            itemListElement: locationListings.map((item, index) => ({
+              '@type': 'ListItem',
+              position: index + 1,
+              url: `${SITE_URL}/listing/${encodeURIComponent(item.id)}`,
+              name: item.title,
+            })),
+          },
+        };
+      } else if (!loading) {
+        title = 'Location not found | Kinmel Nepal';
+        noindex = true;
+      }
+    }
+
+    const canonical = canonicalUrl(pathname, SITE_URL);
+    document.title = title;
+    updateMeta('meta[name="description"]', { name: 'description', content: description });
+    updateMeta('meta[name="robots"]', { name: 'robots', content: noindex ? 'noindex, nofollow' : 'index, follow' });
+    updateMeta('meta[property="og:type"]', { property: 'og:type', content: openGraphType });
+    updateMeta('meta[property="og:title"]', { property: 'og:title', content: title });
+    updateMeta('meta[property="og:description"]', { property: 'og:description', content: description });
+    updateMeta('meta[property="og:url"]', { property: 'og:url', content: canonical });
+    updateMeta('meta[name="twitter:card"]', { name: 'twitter:card', content: image ? 'summary_large_image' : 'summary' });
+    updateMeta('meta[name="twitter:title"]', { name: 'twitter:title', content: title });
+    updateMeta('meta[name="twitter:description"]', { name: 'twitter:description', content: description });
+    if (image) {
+      updateMeta('meta[property="og:image"]', { property: 'og:image', content: image });
+      updateMeta('meta[name="twitter:image"]', { name: 'twitter:image', content: image });
+    } else {
+      document.head.querySelector('meta[property="og:image"]')?.remove();
+      document.head.querySelector('meta[name="twitter:image"]')?.remove();
+    }
+    updateLink('canonical', canonical);
+
+    let jsonLd = document.getElementById('kinmel-jsonld');
+    if (structuredData) {
+      if (!jsonLd) {
+        jsonLd = document.createElement('script');
+        jsonLd.id = 'kinmel-jsonld';
+        jsonLd.type = 'application/ld+json';
+        document.head.appendChild(jsonLd);
+      }
+      jsonLd.textContent = JSON.stringify(structuredData).replace(/</g, '\\u003c');
+    } else {
+      jsonLd?.remove();
+    }
+  }, [filteredListings, listings, loading, selectedItem]);
+
   if (isPrivacyPage) {
     return (
       <PrivacyPolicyPage
@@ -925,6 +1013,41 @@ export default function App() {
           setIsPrivacyPage(false);
         }}
       />
+    );
+  }
+
+  if (
+    /^\/listing\/[^/]+\/?$/.test(window.location.pathname)
+    && !loading
+    && !pendingUrlListingId
+    && !selectedItem
+  ) {
+    return (
+      <main className="mx-auto min-h-screen max-w-3xl px-5 py-16 text-slate-900">
+        <h1 className="text-3xl font-black">This listing is no longer available</h1>
+        <p className="mt-3 text-slate-600">It may have been removed or is awaiting approval. Browse active listings instead:</p>
+        <ul className="mt-6 space-y-3">
+          {filteredListings.slice(0, 8).map((item) => (
+            <li key={item.id}>
+              <a
+                href={`/listing/${encodeURIComponent(item.id)}`}
+                onClick={(event) => interceptNavigation(event, () => handleCardClick(item))}
+                className="font-semibold text-orange-700 underline"
+              >
+                {item.title} · NPR {Number(item.price).toLocaleString('en-IN')} · {item.city || 'Nepal'}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <a href="/" onClick={(event) => {
+          event.preventDefault();
+          window.history.pushState({}, '', '/');
+          setSelectedItem(null);
+          setSelectedCategory('All');
+          setSelectedLocation('');
+          changeAppMode('buysell');
+        }} className="mt-8 inline-block font-bold text-orange-700">Browse all categories</a>
+      </main>
     );
   }
 
@@ -1490,7 +1613,11 @@ export default function App() {
                 </h3>
                 <div className="flex space-x-2 overflow-x-auto pb-1 lg:flex-col lg:space-x-0 lg:space-y-1.5 lg:overflow-x-visible lg:pb-0">
                   <button
-                    onClick={() => setSelectedCategory('All')}
+                    onClick={() => {
+                      setSelectedCategory('All');
+                      setSelectedLocation('');
+                      if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+                    }}
                     className={`whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
                       selectedCategory === 'All' ? 'border-orange-600 bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border-transparent bg-slate-50 text-slate-600 hover:border-slate-200 hover:bg-white lg:bg-transparent'
                     }`}
@@ -1498,15 +1625,16 @@ export default function App() {
                     All Items
                   </button>
                   {categories.map((cat) => (
-                    <button
+                    <a
                       key={cat}
-                      onClick={() => setSelectedCategory(cat)}
-                      className={`whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
+                      href={`/category/${slugify(cat)}`}
+                      onClick={(event) => handleCategoryNavigation(event, cat)}
+                      className={`block whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
                         selectedCategory === cat ? 'border-orange-600 bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border-transparent bg-slate-50 text-slate-600 hover:border-slate-200 hover:bg-white lg:bg-transparent'
                       }`}
                     >
                       {cat}
-                    </button>
+                    </a>
                   ))}
                 </div>
               </div>
@@ -1518,9 +1646,13 @@ export default function App() {
                   <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700">
                     {appMode === 'rental' ? 'Local rentals' : 'Local marketplace'}
                   </p>
-                  <h2 className="text-lg font-extrabold tracking-tight text-slate-900 md:text-2xl">
-                  {selectedCategory === 'All' ? `All ${appMode === 'rental' ? 'Rental' : 'Buy/Sell'} Items` : `${selectedCategory}`}
-                  </h2>
+                  <h1 className="text-lg font-extrabold tracking-tight text-slate-900 md:text-2xl">
+                    {selectedLocation
+                      ? `Listings in ${listings.find((item) => slugify(item.city || '') === selectedLocation)?.city || selectedLocation}, Nepal`
+                      : selectedCategory === 'All'
+                        ? `All ${appMode === 'rental' ? 'Rental' : 'Buy/Sell'} Items`
+                        : `${selectedCategory} in Nepal`}
+                  </h1>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <select
@@ -1552,63 +1684,22 @@ export default function App() {
                   {filteredListings.map((item) => {
                     const canModify = isEditor || (user && item.user_id === user.id);
                     const canDelete = isOwner || (user && item.user_id === user.id);
-                    const isSold = item.status === 'Sold';
-                    const isNeg = item.negotiable ?? true;
-                    const itemImgs = getItemImages(item);
                     return (
-                      <div 
-                        key={item.id} 
-                        onClick={() => handleCardClick(item)}
-                        className={`listing-card group flex cursor-pointer flex-col justify-between overflow-hidden rounded-2xl border border-slate-200/80 bg-white shadow-sm transition duration-200 hover:-translate-y-0.5 hover:border-slate-300 hover:shadow-xl hover:shadow-slate-900/[0.08] ${isSold ? 'opacity-80' : ''}`}
-                      >
-                        <div>
-                          <div className="relative">
-                            <ImageSlider 
-                              images={itemImgs} 
-                              heightClass="h-48 md:h-56"
-                              onCardClick={() => handleCardClick(item)} 
-                            />
-                            {item.is_urgent && (
-                              <span className="absolute left-3 top-3 z-10 rounded-lg bg-rose-600 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-sm">
-                                Urgent
-                              </span>
-                            )}
-                            <span className={`absolute right-3 top-3 z-10 rounded-lg px-2.5 py-1 text-[9px] font-bold shadow-sm backdrop-blur-md ${isNeg ? 'bg-white/95 text-slate-700' : 'bg-slate-900/90 text-white'}`}>
-                              {isNeg ? 'Negotiable' : 'Fixed'}
-                            </span>
-                            {isSold && (
-                              <div className="absolute inset-0 bg-black/40 flex items-center justify-center z-20 pointer-events-none">
-                                <span className="bg-red-600 text-white font-black text-xs px-3 py-1 rounded-full uppercase tracking-wider shadow-lg">SOLD</span>
-                              </div>
-                            )}
-                          </div>
-                          <div className="p-4">
-                            <div className="mb-1 text-lg font-extrabold tracking-tight text-slate-900">Rs. {item.price?.toLocaleString()}</div>
-                            <h3 className="mb-1 line-clamp-2 text-sm font-bold leading-5 text-slate-800 md:text-[15px]">{item.title}</h3>
-                            <p className="line-clamp-2 min-h-10 text-xs leading-5 text-slate-500">{item.description}</p>
-                          </div>
-                        </div>
-                        <div className="flex items-center justify-between border-t border-slate-100 px-4 pb-3.5 pt-3 text-xs text-slate-500">
-                          <span className="flex min-w-0 items-center font-medium"><MapPin size={13} className="mr-1.5 shrink-0 text-orange-600" /><span className="truncate">{item.city || 'Nepal'}</span></span>
-                          <div className="ml-2 flex shrink-0 items-center gap-2" onClick={(e) => e.stopPropagation()}>
-                            {canModify && (
-                              <div className="flex items-center gap-1">
-                                {isEditor && (
-                                  <button onClick={() => openEditModal(item)} className="rounded-lg bg-blue-50 p-1.5 text-blue-600 transition hover:bg-blue-100" title="Edit">
-                                    <Edit3 size={12} />
-                                  </button>
-                                )}
-                                {canDelete && (
-                                  <button onClick={(e) => handleDeleteListing(e, item)} className="rounded-lg bg-rose-50 p-1.5 text-rose-600 transition hover:bg-rose-100" title="Delete">
-                                    <Trash2 size={12} />
-                                  </button>
-                                )}
-                              </div>
-                            )}
-                            <span className="flex items-center gap-1 text-[11px] font-bold text-orange-700">Details <ArrowRight size={13} /></span>
-                          </div>
-                        </div>
-                      </div>
+                      <ListingCard
+                        key={item.id}
+                        item={item}
+                        images={getItemImages(item)}
+                        canModify={canModify}
+                        canDelete={canDelete}
+                        isEditor={isEditor}
+                        onOpen={(event, listing) => interceptNavigation(
+                          event,
+                          () => handleCardClick(listing)
+                        )}
+                        onLocationClick={handleLocationNavigation}
+                        onEdit={openEditModal}
+                        onDelete={handleDeleteListing}
+                      />
                     );
                   })}
                 </div>
@@ -1681,9 +1772,15 @@ export default function App() {
 
       {selectedItem && (() => {
         const isItemOwnerOrStaff = Boolean(user && (selectedItem.user_id === user.id || isEditor));
-        const isItemSold = selectedItem.status === 'Sold';
+        const { isSold: isItemSold, isUnavailable: isItemUnavailable } = getListingStatus(selectedItem);
         const isSavingSold = updatingSoldId === selectedItem.id;
         const showUndoHighlight = isItemSold && justMarkedSoldId === selectedItem.id;
+        const similarActiveListings = listings
+          .filter((item) => String(item.id) !== String(selectedItem.id)
+            && item.is_approved
+            && String(item.status || 'Active').toLowerCase() === 'active'
+            && displayCategory(item.category) === displayCategory(selectedItem.category))
+          .slice(0, 5);
 
         return (
           <div 
@@ -1710,9 +1807,11 @@ export default function App() {
                         images={itemImgs} 
                         heightClass="h-52 md:h-60" 
                       />
-                      {isItemSold && (
+                      {isItemUnavailable && (
                         <div className="absolute inset-0 bg-black/40 flex items-center justify-center pointer-events-none z-20">
-                          <span className="bg-red-600 text-white font-black text-base px-5 py-1.5 rounded-full uppercase tracking-wider">SOLD</span>
+                          <span className="bg-red-600 text-white font-black text-base px-5 py-1.5 rounded-full uppercase tracking-wider">
+                            {isItemSold ? 'SOLD' : 'UNAVAILABLE'}
+                          </span>
                         </div>
                       )}
                     </div>
@@ -1752,16 +1851,16 @@ export default function App() {
                 }`}>
                   <div className="text-xs">
                     <span className="font-bold text-gray-800 block">
-                      {isItemSold ? 'Marked as Sold' : 'Listing is Active'}
+                      {isItemUnavailable ? (isItemSold ? 'Marked as Sold' : 'Listing unavailable') : 'Listing is Active'}
                     </span>
                     <span className="text-[11px] text-gray-500">
-                      {isItemSold
-                        ? 'Mistake? Undo below to set back to Active.'
+                      {isItemUnavailable
+                        ? 'This listing is not currently available to buyers.'
                         : 'Mark as sold once deal is completed.'}
                     </span>
                   </div>
 
-                  {isItemSold ? (
+                    {isItemUnavailable ? (
                     <button
                       type="button"
                       disabled={isSavingSold}
@@ -1773,7 +1872,7 @@ export default function App() {
                       }`}
                     >
                       <RotateCcw size={13} className="mr-1.5" />
-                      {isSavingSold ? 'Undoing...' : showUndoHighlight ? 'Undo Sold' : 'Mark Available'}
+                      {isSavingSold ? 'Updating...' : showUndoHighlight ? 'Undo Sold' : 'Mark Available'}
                     </button>
                   ) : (
                     <button
@@ -1796,6 +1895,31 @@ export default function App() {
                 <h4 className="text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-1">Description</h4>
                 <p className="text-xs md:text-sm text-gray-700 whitespace-pre-line leading-relaxed">{selectedItem.description || 'No description provided.'}</p>
               </div>
+              {isItemUnavailable && (
+                <section className="mb-5 rounded-xl border border-amber-200 bg-amber-50 p-3">
+                  <h3 className="text-sm font-bold text-amber-900">
+                    {isItemSold ? 'This item has been sold' : 'This listing is no longer available'}
+                  </h3>
+                  <p className="mt-1 text-xs text-amber-800">Here are some similar active listings you can browse:</p>
+                  {similarActiveListings.length ? (
+                    <ul className="mt-2 space-y-2">
+                      {similarActiveListings.map((item) => (
+                        <li key={item.id}>
+                          <a
+                            href={`/listing/${encodeURIComponent(item.id)}`}
+                            onClick={(event) => interceptNavigation(event, () => handleCardClick(item))}
+                            className="text-xs font-semibold text-orange-800 underline"
+                          >
+                            {item.title} · NPR {Number(item.price).toLocaleString('en-IN')} · {item.city || 'Nepal'}
+                          </a>
+                        </li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <p className="mt-2 text-xs text-amber-800">No similar active listings are available right now.</p>
+                  )}
+                </section>
+              )}
               <div className="flex items-center space-x-2.5">
                 <a 
                   href={`https://wa.me/${selectedItem.phone ? selectedItem.phone.replace(/[^0-9]/g, '') : ''}`} 
