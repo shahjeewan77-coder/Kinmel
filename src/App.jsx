@@ -14,10 +14,18 @@ import {
   slugify,
   SITE_URL,
 } from './seo';
-import { decodePathSegment, getRouteSelection } from './routing';
-import { getListingStatus, isListingVisible } from './listingUtils';
+import {
+  decodePathSegment,
+  getListingIdFromPath,
+  getRouteSelection,
+  listingPath,
+  PENDING_LISTING_LOGIN_KEY,
+} from './routing';
+import { getListingStatus, isHotSaleListing, isListingVisible } from './listingUtils';
 import ListingCard, { ImageSlider } from './components/ListingCard';
+import HotSalesSection from './components/HotSalesSection';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage';
+import SignInModal from './SignInModal';
 
 function updateMeta(selector, attributes) {
   let element = document.head.querySelector(selector);
@@ -61,45 +69,36 @@ const ASSIGNABLE_TEAM_ROLES = [
 export default function App() {
   const initialRoute = getRouteSelection(window.location.pathname);
   const [user, setUser] = useState(null);
+  const [authReady, setAuthReady] = useState(false);
   const [userRole, setUserRole] = useState('user');
   const [isPrivacyPage, setIsPrivacyPage] = useState(window.location.pathname === '/privacy-policy');
   const [listings, setListings] = useState([]);
+  const [hotSaleListings, setHotSaleListings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(initialRoute.category);
   const [selectedLocation, setSelectedLocation] = useState(initialRoute.location);
   const [sortMode, setSortMode] = useState('recommended');
 
-  // Load appMode with a strict 5-minute inactivity check using sessionStorage
-  const [appMode, setAppMode] = useState(() => {
-    if (/^\/(listing|category|location)\//.test(window.location.pathname)) return 'buysell';
-    const savedMode = sessionStorage.getItem('kinmel_app_mode');
-    const savedTime = sessionStorage.getItem('kinmel_mode_timestamp');
-    
-    if (savedMode && savedTime) {
-      const minutesElapsed = (Date.now() - parseInt(savedTime)) / (1000 * 60);
-      if (minutesElapsed > 5) {
-        sessionStorage.removeItem('kinmel_app_mode');
-        sessionStorage.removeItem('kinmel_mode_timestamp');
-        return null;
-      }
-      return savedMode;
-    }
-    return null;
-  });
+  const [appMode, setAppMode] = useState('buysell');
 
   const [currentView, setCurrentView] = useState('marketplace'); // 'marketplace', 'admin-dashboard', 'my-dashboard'
   const [clickLogs, setClickLogs] = useState([]);
   const [selectedItem, setSelectedItem] = useState(null);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [pendingLoginListingId, setPendingLoginListingId] = useState(
+    () => localStorage.getItem(PENDING_LISTING_LOGIN_KEY)
+  );
+  const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
+  const [signInNotice, setSignInNotice] = useState('');
 
   // State for direct URL listing lookup & Undo feedback
-  const [pendingUrlListingId, setPendingUrlListingId] = useState(() => {
-    const match = window.location.pathname.match(/^\/listing\/([^/]+)\/?$/);
-    return match ? decodePathSegment(match[1]) : null;
-  });
+  const [pendingUrlListingId, setPendingUrlListingId] = useState(
+    () => getListingIdFromPath(window.location.pathname)
+  );
   const [justMarkedSoldId, setJustMarkedSoldId] = useState(null);
   const [updatingSoldId, setUpdatingSoldId] = useState(null);
+  const [updatingHotSaleId, setUpdatingHotSaleId] = useState(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const undoTimeoutRef = useRef(null);
 
@@ -145,16 +144,8 @@ export default function App() {
 
   const categories = ['Construction', 'Vehicles', 'Real Estate', 'Mobile Phones', 'Computers', 'Electronics', 'Home & Furniture', 'Fashion', 'Jobs'];
 
-  // Helper function to update appMode and refresh activity timestamp
   const changeAppMode = (mode) => {
     setAppMode(mode);
-    if (mode) {
-      sessionStorage.setItem('kinmel_app_mode', mode);
-      sessionStorage.setItem('kinmel_mode_timestamp', Date.now().toString());
-    } else {
-      sessionStorage.removeItem('kinmel_app_mode');
-      sessionStorage.removeItem('kinmel_mode_timestamp');
-    }
   };
 
   // Helper to sync browser URL with opened listing
@@ -164,7 +155,7 @@ export default function App() {
     setCopiedLink(false);
 
     if (pushState && item?.id) {
-      const targetPath = `/listing/${encodeURIComponent(item.id)}`;
+      const targetPath = listingPath(item.id);
       if (window.location.pathname !== targetPath) {
         window.history.pushState({ listingId: item.id }, '', targetPath);
       }
@@ -239,19 +230,25 @@ export default function App() {
 
     window.addEventListener('online', handleOnlineSync);
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
+    supabase.auth.getSession().then(({ data: { session }, error }) => {
+      if (error) console.error('Error restoring auth session:', error.message);
       const currentUser = session?.user ?? null;
       setUser(currentUser);
       if (currentUser) fetchUserRole(currentUser.id);
-      
+      setAuthReady(true);
+
       if (session && window.location.hash) {
         window.history.replaceState(null, '', window.location.pathname);
       }
+    }).catch((error) => {
+      console.error('Error restoring auth session:', error);
+      setAuthReady(true);
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
       const currentUser = session?.user ?? null;
       setUser(currentUser);
+      setAuthReady(true);
       if (currentUser) {
         fetchUserRole(currentUser.id);
       } else {
@@ -280,16 +277,10 @@ export default function App() {
     const handlePopState = () => {
       const pathname = window.location.pathname;
       setIsPrivacyPage(pathname === '/privacy-policy');
-      const match = pathname.match(/^\/listing\/([^/]+)\/?$/);
-      if (match) {
-        const urlId = decodePathSegment(match[1]);
-        const found = listings.find((l) => String(l.id) === String(urlId));
-        if (found) {
-          setSelectedItem(found);
-          setActiveImageIndex(0);
-        } else {
-          setPendingUrlListingId(urlId);
-        }
+      const urlId = getListingIdFromPath(pathname);
+      if (urlId) {
+        setSelectedItem(null);
+        setPendingUrlListingId(urlId);
       } else {
         setSelectedItem(null);
         setPendingUrlListingId(null);
@@ -306,7 +297,18 @@ export default function App() {
 
   // Open listing directly when visiting /listing/:id
   useEffect(() => {
-    if (!pendingUrlListingId) return;
+    if (!pendingUrlListingId || !authReady) return;
+
+    if (!user) {
+      const listingId = String(pendingUrlListingId);
+      localStorage.setItem(PENDING_LISTING_LOGIN_KEY, listingId);
+      setPendingLoginListingId(listingId);
+      setSignInNotice('Please log in to view full listing details.');
+      setIsSignInModalOpen(true);
+      setPendingUrlListingId(null);
+      window.history.replaceState({}, '', '/');
+      return;
+    }
 
     const matchedInState = listings.find((l) => String(l.id) === String(pendingUrlListingId));
     if (matchedInState) {
@@ -333,7 +335,25 @@ export default function App() {
         active = false;
       };
     }
-  }, [pendingUrlListingId, listings, loading]);
+  }, [pendingUrlListingId, listings, loading, authReady, user]);
+
+  useEffect(() => {
+    if (!authReady || !user || !pendingLoginListingId) return;
+
+    localStorage.removeItem(PENDING_LISTING_LOGIN_KEY);
+    setPendingLoginListingId(null);
+    setIsSignInModalOpen(false);
+    setSignInNotice('');
+    setSelectedItem(null);
+    setCurrentView('marketplace');
+    setSelectedCategory('All');
+    setSelectedLocation('');
+    changeAppMode('buysell');
+
+    const targetPath = listingPath(pendingLoginListingId);
+    window.history.replaceState({ listingId: pendingLoginListingId }, '', targetPath);
+    setPendingUrlListingId(pendingLoginListingId);
+  }, [authReady, user, pendingLoginListingId]);
 
   const handleInstallClick = async () => {
     if (deferredPrompt) {
@@ -374,10 +394,31 @@ export default function App() {
 
       if (error) throw error;
       setListings(data || []);
+      fetchHotSaleListings();
     } catch (err) {
       console.error('Error fetching listings:', err.message);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function fetchHotSaleListings() {
+    try {
+      const { data, error } = await supabase
+        .from('listings')
+        .select('*')
+        .eq('is_hot_sale', true)
+        .eq('is_approved', true)
+        .or('status.ilike.Active,status.is.null')
+        .not('category', 'ilike', 'Rental:%')
+        .order('created_at', { ascending: false })
+        .limit(6);
+
+      if (error) throw error;
+      setHotSaleListings((data || []).filter(isHotSaleListing));
+    } catch (err) {
+      console.error('Error fetching Hot Sales listings:', err.message);
+      setHotSaleListings([]);
     }
   }
 
@@ -448,21 +489,35 @@ export default function App() {
     }
   }
 
-  const handleGoogleLogin = async () => {
-    await supabase.auth.signInWithOAuth({
-      provider: 'google',
-      options: { redirectTo: window.location.origin },
-    });
+  const openSignInModal = () => {
+    setSignInNotice('');
+    setIsSignInModalOpen(true);
   };
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
     setUserRole('user');
     setCurrentView('marketplace');
-    changeAppMode(null);
+    changeAppMode('buysell');
   };
 
-  const handleCardClick = async (item) => {
+  const handleCardClick = (item) => {
+    if (!authReady) {
+      const targetPath = listingPath(item.id);
+      window.history.pushState({ listingId: item.id }, '', targetPath);
+      setPendingUrlListingId(String(item.id));
+      return;
+    }
+
+    if (!user) {
+      const listingId = String(item.id);
+      localStorage.setItem(PENDING_LISTING_LOGIN_KEY, listingId);
+      setPendingLoginListingId(listingId);
+      setSignInNotice('Please log in to view full listing details.');
+      setIsSignInModalOpen(true);
+      return;
+    }
+
     openListingWithUrl(item, { logClick: true, pushState: true });
   };
 
@@ -693,6 +748,7 @@ export default function App() {
       if (selectedItem?.id === item.id) {
         setSelectedItem(updatedItem);
       }
+      await fetchHotSaleListings();
 
       if (newStatus === 'Sold') {
         setJustMarkedSoldId(item.id);
@@ -710,6 +766,33 @@ export default function App() {
     }
   };
 
+  const handleToggleHotSale = async (item) => {
+    if (!isAdmin) return;
+
+    const isHotSale = !item.is_hot_sale;
+    try {
+      setUpdatingHotSaleId(item.id);
+      const { error } = await supabase
+        .from('listings')
+        .update({ is_hot_sale: isHotSale })
+        .eq('id', item.id);
+
+      if (error) throw error;
+
+      setListings((current) => current.map((listing) => (
+        listing.id === item.id ? { ...listing, is_hot_sale: isHotSale } : listing
+      )));
+      setSelectedItem((current) => (
+        current?.id === item.id ? { ...current, is_hot_sale: isHotSale } : current
+      ));
+      await fetchHotSaleListings();
+    } catch (err) {
+      alert('Error updating Hot Sales selection: ' + err.message);
+    } finally {
+      setUpdatingHotSaleId(null);
+    }
+  };
+
   const handleDeleteListing = async (e, item) => {
     e.stopPropagation();
     const canDelete = isOwner || (user && item.user_id === user.id);
@@ -721,6 +804,7 @@ export default function App() {
       const { error } = await supabase.from('listings').delete().eq('id', item.id);
       if (error) throw error;
       setListings(listings.filter(l => l.id !== item.id));
+      await fetchHotSaleListings();
       if (selectedItem?.id === item.id) closeSelectedItemModal();
     } catch (err) {
       alert('Error deleting listing: ' + err.message);
@@ -856,6 +940,11 @@ export default function App() {
 
   const pendingListings = listings.filter(item => !item.is_approved);
   const myUserListings = listings.filter(item => user && item.user_id === user.id);
+  const hotSaleCandidates = listings.filter((item) => (
+    item.is_approved
+    && String(item.status || 'Active').toLowerCase() === 'active'
+    && !String(item.category || '').toLowerCase().startsWith('rental:')
+  ));
 
   const filteredClicksByDate = clickLogs.filter(log => {
     if (!clickDateFilter) return true;
@@ -1053,129 +1142,6 @@ export default function App() {
     );
   }
 
-  if (!appMode && currentView === 'marketplace') {
-    return (
-      <div className="relative flex min-h-screen flex-col overflow-hidden bg-slate-50 font-sans text-slate-900">
-        <div aria-hidden="true" className="pointer-events-none absolute inset-x-0 top-0 h-[32rem] bg-gradient-to-b from-orange-100/70 via-orange-50/40 to-transparent" />
-        <div className="relative mx-auto flex w-full max-w-6xl flex-1 flex-col px-5 sm:px-8">
-          <header className="flex items-center justify-between py-5 md:py-7">
-            <div className="flex items-center gap-3">
-              <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-600 text-lg font-black text-white shadow-lg shadow-orange-600/20">K</span>
-              <div>
-                <div className="text-lg font-extrabold leading-tight tracking-tight">Kinmel</div>
-                <div className="text-xs font-medium text-slate-500">Nepal's local marketplace</div>
-              </div>
-            </div>
-            <div className="flex items-center gap-2">
-              {user && (
-                <button
-                  onClick={() => setCurrentView('my-dashboard')}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-orange-200 hover:text-orange-700"
-                >
-                  <UserCheck size={15} /> <span className="hidden sm:inline">My dashboard</span>
-                </button>
-              )}
-              {isPrivileged && (
-                <button
-                  onClick={() => setCurrentView('admin-dashboard')}
-                  className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs font-semibold text-slate-700 shadow-sm transition hover:border-orange-200 hover:text-orange-700"
-                >
-                  <ShieldAlert size={15} /> <span className="hidden sm:inline">Control center</span>
-                  {pendingListings.length > 0 && <span className="rounded-full bg-rose-100 px-1.5 text-[10px] text-rose-700">{pendingListings.length}</span>}
-                </button>
-              )}
-            </div>
-          </header>
-
-          <main className="flex flex-1 flex-col justify-center pb-10 pt-8 md:pb-16 md:pt-12">
-            <section className="mx-auto mb-10 max-w-3xl text-center md:mb-12">
-              <span className="mb-5 inline-flex items-center gap-2 rounded-full border border-orange-200/80 bg-white/80 px-3.5 py-1.5 text-[11px] font-bold uppercase tracking-[0.16em] text-orange-700 shadow-sm">
-                <MapPin size={13} /> Nepal's community marketplace
-              </span>
-              <h1 className="text-4xl font-black leading-[1.08] tracking-tight text-slate-950 sm:text-5xl md:text-6xl">
-                Buy &amp; Sell in Dhangadhi,
-                <span className="mt-1 block text-orange-600">Kailali &amp; Nepal.</span>
-              </h1>
-              <p className="mx-auto mt-5 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
-                Kinmel connects buyers and sellers in Dhangadhi, Kailali and Sudurpashchim. Browse second-hand vehicles, real estate, electronics, jobs and local deals across Nepal.
-              </p>
-            </section>
-
-            <section aria-label="Choose a marketplace" className="mx-auto grid w-full max-w-4xl grid-cols-1 gap-4 md:grid-cols-2 md:gap-5">
-              <button
-                type="button"
-                onClick={() => { changeAppMode('rental'); setSelectedCategory('All'); }}
-                className="group rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-[0_12px_36px_-20px_rgba(15,23,42,0.28)] transition duration-200 hover:-translate-y-1 hover:border-amber-300 hover:shadow-[0_20px_44px_-20px_rgba(15,23,42,0.3)] focus-visible:ring-4 focus-visible:ring-amber-200 sm:p-7"
-              >
-                <div className="flex items-start justify-between">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-amber-50 text-amber-700 transition group-hover:bg-amber-100">
-                    <Home size={23} strokeWidth={2.2} />
-                  </span>
-                  <ArrowRight className="mt-1 text-slate-300 transition group-hover:translate-x-1 group-hover:text-amber-600" size={20} />
-                </div>
-                <p className="mt-6 text-[11px] font-bold uppercase tracking-[0.15em] text-amber-700">Flexible access</p>
-                <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">Rent an item</h2>
-                <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">Find tools, equipment, rooms, vehicles, and more available near you.</p>
-                <span className="mt-6 inline-flex items-center rounded-xl bg-amber-50 px-3.5 py-2 text-sm font-bold text-amber-800 transition group-hover:bg-amber-100">
-                  Explore rentals <ArrowRight size={15} className="ml-2" />
-                </span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => { changeAppMode('buysell'); setSelectedCategory('All'); }}
-                className="group rounded-3xl border border-slate-200 bg-white p-6 text-left shadow-[0_12px_36px_-20px_rgba(15,23,42,0.28)] transition duration-200 hover:-translate-y-1 hover:border-orange-300 hover:shadow-[0_20px_44px_-20px_rgba(15,23,42,0.3)] focus-visible:ring-4 focus-visible:ring-orange-200 sm:p-7"
-              >
-                <div className="flex items-start justify-between">
-                  <span className="flex h-12 w-12 items-center justify-center rounded-2xl bg-orange-50 text-orange-700 transition group-hover:bg-orange-100">
-                    <ShoppingBag size={23} strokeWidth={2.2} />
-                  </span>
-                  <ArrowRight className="mt-1 text-slate-300 transition group-hover:translate-x-1 group-hover:text-orange-600" size={20} />
-                </div>
-                <p className="mt-6 text-[11px] font-bold uppercase tracking-[0.15em] text-orange-700">Buy or sell locally</p>
-                <h2 className="mt-1 text-2xl font-extrabold tracking-tight text-slate-900">Shop the marketplace</h2>
-                <p className="mt-2 max-w-sm text-sm leading-6 text-slate-500">Browse pre-owned goods or list something you no longer need.</p>
-                <span className="mt-6 inline-flex items-center rounded-xl bg-orange-50 px-3.5 py-2 text-sm font-bold text-orange-800 transition group-hover:bg-orange-100">
-                  Browse listings <ArrowRight size={15} className="ml-2" />
-                </span>
-              </button>
-            </section>
-
-            <div className="mx-auto mt-5 flex w-full max-w-4xl items-center justify-between gap-4 rounded-2xl border border-slate-200/80 bg-white/80 p-4 shadow-sm sm:px-5">
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-slate-100 text-slate-600"><Download size={18} /></span>
-                <div className="min-w-0">
-                  <h3 className="truncate text-sm font-bold text-slate-800">Take Kinmel with you</h3>
-                  <p className="mt-0.5 text-xs text-slate-500">Install the app for quicker access.</p>
-                </div>
-              </div>
-              <button
-                onClick={handleInstallClick}
-                className="shrink-0 rounded-xl bg-slate-900 px-4 py-2.5 text-xs font-bold text-white shadow-sm transition hover:bg-slate-800 focus-visible:ring-4 focus-visible:ring-slate-300"
-              >
-                Install app
-              </button>
-            </div>
-          </main>
-          <footer className="pb-5 text-center text-[11px] font-medium text-slate-400">
-            <p>Buy, sell and rent with your local community.</p>
-            <a
-              href="/privacy-policy"
-              onClick={(e) => {
-                e.preventDefault();
-                window.history.pushState({}, '', '/privacy-policy');
-                setIsPrivacyPage(true);
-              }}
-              className="mt-2 inline-block underline underline-offset-2 transition hover:text-slate-600"
-            >
-              Privacy Policy
-            </a>
-          </footer>
-        </div>
-      </div>
-    );
-  }
-
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans pb-20 md:pb-0">
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 shadow-sm shadow-slate-900/[0.03] backdrop-blur-xl">
@@ -1292,7 +1258,7 @@ export default function App() {
                 </button>
               </div>
             ) : (
-              <button onClick={handleGoogleLogin} className="rounded-xl bg-orange-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700">
+              <button onClick={openSignInModal} className="rounded-xl bg-orange-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700">
                 Sign in
               </button>
             )}
@@ -1604,9 +1570,88 @@ export default function App() {
               </div>
             )}
           </div>
+
+          <section className="mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm">
+            <div className="flex flex-col gap-1 border-b border-slate-200 bg-slate-50 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between md:px-6">
+              <div>
+                <h3 className="font-bold text-slate-900 text-sm md:text-base">Hot Sales homepage features</h3>
+                <p className="mt-1 text-[11px] text-slate-500">Select up to 6 approved, active buy/sell listings. Only owners and admins can change these selections.</p>
+              </div>
+              <span className="text-xs font-bold text-orange-700">{hotSaleListings.length} currently featured</span>
+            </div>
+            {hotSaleCandidates.length === 0 ? (
+              <p className="p-6 text-center text-xs text-slate-500">No approved active buy/sell listings are available to feature.</p>
+            ) : (
+              <div className="max-h-[30rem] divide-y divide-slate-100 overflow-y-auto">
+                {hotSaleCandidates.map((item) => {
+                  const atFeatureLimit = !item.is_hot_sale && hotSaleListings.length >= 6;
+                  return (
+                    <div key={item.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex min-w-0 items-center gap-3">
+                        <img
+                          src={getItemImages(item)[0]}
+                          alt=""
+                          loading="lazy"
+                          className="h-12 w-12 shrink-0 rounded-lg object-cover"
+                        />
+                        <div className="min-w-0">
+                          <h4 className="truncate text-xs font-bold text-slate-900">{item.title}</h4>
+                          <p className="mt-0.5 text-[10px] font-semibold text-orange-700">
+                            NPR {Number(item.price || 0).toLocaleString('en-IN')} · {item.city || 'Nepal'}
+                          </p>
+                        </div>
+                      </div>
+                      <label className="flex shrink-0 items-center gap-2 text-xs font-semibold text-slate-700">
+                        <input
+                          type="checkbox"
+                          checked={Boolean(item.is_hot_sale)}
+                          disabled={!isAdmin || updatingHotSaleId === item.id || atFeatureLimit}
+                          onChange={() => handleToggleHotSale(item)}
+                          className="h-4 w-4 rounded accent-orange-600 disabled:cursor-not-allowed"
+                        />
+                        Show in Hot Sales
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </section>
         </main>
       ) : (
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-6 md:py-8">
+          {appMode === 'buysell' && (
+            <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 via-orange-50 to-white p-4 shadow-sm sm:flex-row sm:items-center sm:px-5">
+              <div>
+                <p className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-800">Need something temporarily?</p>
+                <p className="mt-1 text-sm font-medium text-slate-700">Find rentals for your next project, trip, or stay.</p>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  changeAppMode('rental');
+                  setSelectedCategory('All');
+                  setSelectedLocation('');
+                  if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
+                }}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-400 focus-visible:ring-4 focus-visible:ring-amber-200 sm:w-auto"
+              >
+                Click here for Rental <ArrowRight size={15} />
+              </button>
+            </div>
+          )}
+
+          {appMode === 'buysell' && (
+            <HotSalesSection
+              items={hotSaleListings}
+              imagesForListing={getItemImages}
+              onOpen={(event, listing) => interceptNavigation(
+                event,
+                () => handleCardClick(listing)
+              )}
+            />
+          )}
+
           <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
             <aside className="lg:col-span-1">
               <div className="sticky top-24 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm md:p-4">
@@ -1765,7 +1810,7 @@ export default function App() {
             </button>
           ) : (
             <button 
-              onClick={handleGoogleLogin}
+              onClick={openSignInModal}
               className="flex flex-col items-center text-[10px] font-bold text-orange-600"
             >
               Sign In
@@ -2109,6 +2154,15 @@ export default function App() {
           · Powered by Supabase &amp; Vercel
         </p>
       </footer>
+
+      <SignInModal
+        isOpen={isSignInModalOpen}
+        notice={signInNotice}
+        onClose={() => {
+          setIsSignInModalOpen(false);
+          setSignInNotice('');
+        }}
+      />
     </div>
   );
 }

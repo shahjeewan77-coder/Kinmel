@@ -18,3 +18,12 @@ export function getListingStatus(item) {
     isUnavailable: status !== 'active',
   };
 }
+
+export function isHotSaleListing(item) {
+  return Boolean(
+    item?.is_hot_sale
+    && item.is_approved
+    && String(item.status || 'Active').toLowerCase() === 'active'
+    && !String(item.category || '').toLowerCase().startsWith('rental:')
+  );
+}

@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { supabase } from './supabaseClient';
 import { X, Mail, Lock, User, ArrowRight } from 'lucide-react';
 
-export default function SignInModal({ isOpen, onClose }) {
+export default function SignInModal({ isOpen, onClose, notice = '' }) {
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -49,6 +49,7 @@ export default function SignInModal({ isOpen, onClose }) {
     try {
       const { error } = await supabase.auth.signInWithOAuth({
         provider: 'google',
+        options: { redirectTo: window.location.origin },
       });
       if (error) throw error;
     } catch (err) {
@@ -77,6 +78,12 @@ export default function SignInModal({ isOpen, onClose }) {
               {isSignUp ? 'Sign up to start buying and selling' : 'Sign in to access your listings and chats'}
             </p>
           </div>
+
+          {notice && (
+            <div className="mb-4 rounded-xl border border-orange-200 bg-orange-50 p-3 text-sm text-orange-800">
+              {notice}
+            </div>
+          )}
 
           {error && (
             <div className="mb-4 p-3 bg-red-50 border border-red-200 text-red-700 text-sm rounded-xl">

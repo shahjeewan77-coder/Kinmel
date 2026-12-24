@@ -40,6 +40,21 @@ input:focus-visible {
   contain-intrinsic-size: auto 22rem;
 }
 
+@keyframes hot-sale-float {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+
+  50% {
+    transform: translateY(-5px) scale(1.025);
+  }
+}
+
+.hot-sale-image {
+  animation: hot-sale-float 6s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
