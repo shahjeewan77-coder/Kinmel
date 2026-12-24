@@ -1,5 +1,36 @@
 export const SITE_URL = 'https://kenmeal.com';
 
+export const HOME_PAGE_METADATA = {
+  title: 'Kinmel Nepal | Buy & Sell in Dhangadhi, Kailali',
+  description: 'Buy and sell in Dhangadhi, Kailali and Sudurpashchim, Nepal on Kinmel. Browse second-hand vehicles, real estate, electronics, jobs and local deals.',
+};
+
+export const HOME_PAGE_STRUCTURED_DATA = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'Organization',
+    '@id': `${SITE_URL}/#organization`,
+    name: 'Kinmel',
+    url: `${SITE_URL}/`,
+    logo: `${SITE_URL}/logo.png`,
+    areaServed: [
+      { '@type': 'City', name: 'Dhangadhi' },
+      { '@type': 'AdministrativeArea', name: 'Kailali District' },
+      { '@type': 'AdministrativeArea', name: 'Sudurpashchim Province' },
+      { '@type': 'Country', name: 'Nepal' },
+    ],
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'WebSite',
+    '@id': `${SITE_URL}/#website`,
+    name: 'Kinmel Nepal',
+    url: `${SITE_URL}/`,
+    inLanguage: 'en-NP',
+    publisher: { '@id': `${SITE_URL}/#organization` },
+  },
+];
+
 export const MARKETPLACE_CATEGORIES = [
   'Construction',
   'Vehicles',

@@ -2,6 +2,8 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw } from 'lucide-react';
 import {
+  HOME_PAGE_METADATA,
+  HOME_PAGE_STRUCTURED_DATA,
   canonicalUrl,
   categoryFromSlug,
   categoryPageMetadata,
@@ -864,10 +866,10 @@ export default function App() {
 
   useEffect(() => {
     const pathname = window.location.pathname;
-    let title = "Kinmel Nepal — Buy, sell and rent locally";
-    let description = 'Find local classifieds, vehicles, and everyday items for sale across Nepal on Kinmel.';
-    let image;
-    let structuredData = null;
+    let title = HOME_PAGE_METADATA.title;
+    let description = HOME_PAGE_METADATA.description;
+    let image = pathname === '/' ? `${SITE_URL}/logo.png` : undefined;
+    let structuredData = pathname === '/' ? HOME_PAGE_STRUCTURED_DATA : null;
     let noindex = false;
     let openGraphType = 'website';
 
@@ -1091,11 +1093,11 @@ export default function App() {
                 <MapPin size={13} /> Nepal's community marketplace
               </span>
               <h1 className="text-4xl font-black leading-[1.08] tracking-tight text-slate-950 sm:text-5xl md:text-6xl">
-                Find what you need.
-                <span className="mt-1 block text-orange-600">Sell what you don't.</span>
+                Buy &amp; Sell in Dhangadhi,
+                <span className="mt-1 block text-orange-600">Kailali &amp; Nepal.</span>
               </h1>
               <p className="mx-auto mt-5 max-w-xl text-sm leading-6 text-slate-600 sm:text-base">
-                Discover local listings, connect with people nearby, and make more of the things you own.
+                Kinmel connects buyers and sellers in Dhangadhi, Kailali and Sudurpashchim. Browse second-hand vehicles, real estate, electronics, jobs and local deals across Nepal.
               </p>
             </section>
 
@@ -1650,7 +1652,9 @@ export default function App() {
                     {selectedLocation
                       ? `Listings in ${listings.find((item) => slugify(item.city || '') === selectedLocation)?.city || selectedLocation}, Nepal`
                       : selectedCategory === 'All'
-                        ? `All ${appMode === 'rental' ? 'Rental' : 'Buy/Sell'} Items`
+                        ? appMode === 'rental'
+                          ? 'Rent locally in Dhangadhi, Kailali & Nepal'
+                          : 'Buy & Sell in Dhangadhi, Kailali & Nepal'
                         : `${selectedCategory} in Nepal`}
                   </h1>
                 </div>

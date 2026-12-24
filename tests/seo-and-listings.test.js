@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import {
+  HOME_PAGE_METADATA,
+  HOME_PAGE_STRUCTURED_DATA,
   canonicalUrl,
   categoryPageMetadata,
   listingPageMetadata,
@@ -76,6 +79,25 @@ test('vehicle and listing metadata include location, year, condition, and NPR', 
   assert.match(metadata.title, /Honda Dio \(2018, used\)/);
   assert.match(metadata.title, /NPR 1,85,000/);
   assert.match(metadata.title, /Dhangadhi, Nepal/);
+});
+
+test('homepage advertises local marketplace metadata and organization/site schemas', async () => {
+  assert.match(HOME_PAGE_METADATA.title, /Kinmel.*Buy & Sell.*Dhangadhi.*Kailali/);
+  assert.match(HOME_PAGE_METADATA.description, /Sudurpashchim, Nepal/);
+  assert.match(HOME_PAGE_METADATA.description, /vehicles, real estate, electronics, jobs/);
+  assert.deepEqual(HOME_PAGE_STRUCTURED_DATA.map((schema) => schema['@type']), [
+    'Organization',
+    'WebSite',
+  ]);
+
+  const html = await readFile(new URL('../index.html', import.meta.url), 'utf8');
+  assert.match(html, /<h1>Buy &amp; Sell in Dhangadhi, Kailali &amp; Nepal<\/h1>/);
+  assert.match(html, /<meta name="robots" content="index, follow"/);
+  assert.match(html, /<link rel="canonical" href="https:\/\/kenmeal\.com\/"/);
+  const jsonLdMatch = html.match(/<script id="kinmel-jsonld" type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(jsonLdMatch);
+  const homepageSchemas = JSON.parse(jsonLdMatch[1]);
+  assert.deepEqual(homepageSchemas.map((schema) => schema['@type']), ['Organization', 'WebSite']);
 });
 
 test('canonical URLs remove tracking parameters and fragments', () => {
