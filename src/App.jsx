@@ -2,6 +2,77 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
 import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw } from 'lucide-react';
 
+function PrivacyPolicyPage({ onBack }) {
+  return (
+    <div className="min-h-screen bg-slate-50 font-sans text-slate-900">
+      <header className="border-b border-slate-200 bg-white">
+        <div className="mx-auto flex max-w-4xl items-center justify-between px-5 py-5">
+          <button type="button" onClick={onBack} className="text-sm font-bold text-orange-700 transition hover:text-orange-800">
+            &larr; Back to Kinmel
+          </button>
+          <div className="text-sm font-black">Kinmel Nepal</div>
+        </div>
+      </header>
+      <main className="mx-auto max-w-4xl px-5 py-10 md:py-14">
+        <article className="rounded-3xl border border-slate-200 bg-white p-6 shadow-sm md:p-10">
+          <h1 className="text-3xl font-black tracking-tight md:text-4xl">Privacy Policy</h1>
+          <p className="mt-2 text-sm font-medium text-slate-500">Effective Date: December 2026</p>
+          <div className="mt-8 space-y-8 text-sm leading-7 text-slate-700 md:text-base">
+            <p>
+              Kinmel Nepal ("we," "our," or "us") operates the online marketplace at{' '}
+              <a className="font-semibold text-orange-700 underline" href="https://kenmeal.com">https://kenmeal.com</a>.
+              This Privacy Policy explains how we collect, use, and protect your personal information when you use our platform.
+            </p>
+            <section>
+              <h2 className="text-xl font-bold text-slate-900">1. Information We Collect</h2>
+              <p className="mt-2">When you sign in using Google Login (powered by Supabase) or use our marketplace, we may collect:</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6">
+                <li><strong>Account Information:</strong> Your name, email address, and profile picture from your Google account.</li>
+                <li><strong>Contact Information:</strong> Your phone number and location details that you voluntarily provide when posting a listing or contacting a seller or buyer.</li>
+                <li><strong>Listing &amp; Usage Data:</strong> Information, photos, and descriptions included in the ads you post on Kinmel Nepal.</li>
+              </ul>
+            </section>
+            <section>
+              <h2 className="text-xl font-bold text-slate-900">2. How We Use Your Information</h2>
+              <p className="mt-2">We use your information to:</p>
+              <ul className="mt-3 list-disc space-y-2 pl-6">
+                <li>Authenticate your account and keep your login secure.</li>
+                <li>Display your listings and allow buyers and sellers to communicate.</li>
+                <li>Prevent fraud, spam, and unauthorized activity.</li>
+                <li>Provide customer support and notify you about important account updates.</li>
+              </ul>
+              <p className="mt-3 font-semibold text-slate-900">We do not sell, rent, or trade your personal information to third parties.</p>
+            </section>
+            <section>
+              <h2 className="text-xl font-bold text-slate-900">3. Data Storage &amp; Security</h2>
+              <p className="mt-2">Your data is securely stored and managed using Supabase authentication and database services, along with industry-standard HTTPS encryption.</p>
+            </section>
+            <section>
+              <h2 className="text-xl font-bold text-slate-900">4. Data Deletion &amp; Your Rights</h2>
+              <p className="mt-2">You may access, update, or delete your personal information and listings at any time. To request complete deletion of your account and associated data, email:</p>
+              <p className="mt-3">
+                <strong>Email:</strong>{' '}
+                <a className="font-semibold text-orange-700 underline" href="mailto:shahjeewan77@gmail.com">shahjeewan77@gmail.com</a>
+                <br />
+                <strong>Subject:</strong> Data Deletion Request - Kinmel Nepal
+              </p>
+              <p className="mt-3">We will review and process your request and remove your data from our active systems within a reasonable timeframe.</p>
+            </section>
+            <section>
+              <h2 className="text-xl font-bold text-slate-900">5. Contact Us</h2>
+              <p className="mt-2">
+                If you have questions about this Privacy Policy, contact us at{' '}
+                <a className="font-semibold text-orange-700 underline" href="mailto:shahjeewan77@gmail.com">shahjeewan77@gmail.com</a>.
+              </p>
+            </section>
+          </div>
+        </article>
+      </main>
+      <footer className="border-t bg-white py-5 text-center text-xs text-slate-500">&copy; 2026 Kinmel Nepal</footer>
+    </div>
+  );
+}
+
 function ImageSlider({ images, heightClass = 'h-40 md:h-48', onCardClick }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isVisible, setIsVisible] = useState(false);
@@ -72,6 +143,7 @@ const ASSIGNABLE_TEAM_ROLES = [
 export default function App() {
   const [user, setUser] = useState(null);
   const [userRole, setUserRole] = useState('user');
+  const [isPrivacyPage, setIsPrivacyPage] = useState(window.location.pathname === '/privacy-policy');
   const [listings, setListings] = useState([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState('');
@@ -285,6 +357,7 @@ export default function App() {
   // Handle browser Back / Forward buttons for /listing/:id URLs
   useEffect(() => {
     const handlePopState = () => {
+      setIsPrivacyPage(window.location.pathname === '/privacy-policy');
       const match = window.location.pathname.match(/^\/listing\/([^/]+)\/?$/);
       if (match) {
         const urlId = decodeURIComponent(match[1]);
@@ -844,6 +917,17 @@ export default function App() {
     return logDate === clickDateFilter;
   });
 
+  if (isPrivacyPage) {
+    return (
+      <PrivacyPolicyPage
+        onBack={() => {
+          window.history.pushState({}, '', '/');
+          setIsPrivacyPage(false);
+        }}
+      />
+    );
+  }
+
   if (!appMode && currentView === 'marketplace') {
     return (
       <div className="relative flex min-h-screen flex-col overflow-hidden bg-slate-50 font-sans text-slate-900">
@@ -949,7 +1033,18 @@ export default function App() {
             </div>
           </main>
           <footer className="pb-5 text-center text-[11px] font-medium text-slate-400">
-            Buy, sell and rent with your local community.
+            <p>Buy, sell and rent with your local community.</p>
+            <a
+              href="/privacy-policy"
+              onClick={(e) => {
+                e.preventDefault();
+                window.history.pushState({}, '', '/privacy-policy');
+                setIsPrivacyPage(true);
+              }}
+              className="mt-2 inline-block underline underline-offset-2 transition hover:text-slate-600"
+            >
+              Privacy Policy
+            </a>
           </footer>
         </div>
       </div>
@@ -1869,7 +1964,22 @@ export default function App() {
 
       <footer className="bg-white border-t mt-12 py-5 text-center text-xs text-gray-500 font-medium px-4">
         <p className="mb-1">Make deals by directly contacting the owner. For any assistance, our team is ready for you!</p>
-        <p className="text-[10px] text-gray-400">© 2026 Kinmel Nepal · Powered by Supabase & Vercel</p>
+        <p className="text-[10px] text-gray-400">
+          © 2026 Kinmel Nepal ·{' '}
+          <a
+            href="/privacy-policy"
+            onClick={(e) => {
+              e.preventDefault();
+              window.history.pushState({}, '', '/privacy-policy');
+              setIsPrivacyPage(true);
+              window.scrollTo(0, 0);
+            }}
+            className="underline underline-offset-2 hover:text-gray-600"
+          >
+            Privacy Policy
+          </a>{' '}
+          · Powered by Supabase &amp; Vercel
+        </p>
       </footer>
     </div>
   );
