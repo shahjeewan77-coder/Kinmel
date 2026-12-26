@@ -39,6 +39,10 @@ export function getListingStatus(item) {
   };
 }
 
+export function getActiveListings(listings) {
+  return listings.filter((item) => !getListingStatus(item).isUnavailable);
+}
+
 export function isHotSaleListing(item) {
   return Boolean(
     item?.is_hot_sale

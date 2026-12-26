@@ -9,6 +9,7 @@ import {
   listingPageMetadata,
 } from '../src/seo.js';
 import {
+  getActiveListings,
   getListingStatus,
   getRecentListingsByCategory,
   isHotSaleListing,
@@ -82,6 +83,17 @@ test('listing status distinguishes sold from other unavailable states', () => {
     isSold: false,
     isUnavailable: false,
   });
+});
+
+test('featured listings skip sold and unavailable ads so active ads can take their place', () => {
+  const activeListings = getActiveListings([
+    { id: 'sold', status: 'Sold' },
+    { id: 'next', status: 'Active' },
+    { id: 'expired', status: 'Expired' },
+    { id: 'legacy' },
+  ]);
+
+  assert.deepEqual(activeListings.map(({ id }) => id), ['next', 'legacy']);
 });
 
 test('only approved active buy-and-sell ads qualify for Hot Sales', () => {

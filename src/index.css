@@ -218,6 +218,11 @@ select:focus-visible {
   animation-delay: -1.375s;
 }
 
+.hero-banner-word-rent {
+  animation: hero-banner-sale-copy 5.5s steps(15, end) infinite;
+  animation-delay: -1.375s;
+}
+
 .hero-banner-word-hurry {
   animation: hero-banner-hurry-copy 5.5s steps(8, end) infinite;
   animation-delay: -1.375s;
@@ -301,7 +306,8 @@ select:focus-visible {
     transform: translateX(0);
   }
 
-  .hero-banner-word-sale {
+  .hero-banner-word-sale,
+  .hero-banner-word-rent {
     animation: none;
     clip-path: none;
     opacity: 1;

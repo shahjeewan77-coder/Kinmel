@@ -23,6 +23,7 @@ import {
   PENDING_LISTING_LOGIN_KEY,
 } from './routing';
 import {
+  getActiveListings,
   getListingStatus,
   getRecentListingsByCategory,
   isHotSaleListing,
@@ -1125,22 +1126,41 @@ export default function App() {
     && String(item.status || 'Active').toLowerCase() === 'active'
     && !String(item.category || '').toLowerCase().startsWith('rental:')
   ));
-  const heroItems = (
-    appMode === 'buysell' && hotSaleListings.length > 0
-      ? hotSaleListings
-      : filteredListings
-  ).slice(0, 3);
-  const categoryShowcases = useMemo(
-    () => getRecentListingsByCategory(filteredListings, MARKETPLACE_CATEGORIES),
+  const activeFilteredListings = useMemo(
+    () => getActiveListings(filteredListings),
     [filteredListings]
   );
-  const showCategoryShowcases = (
-    appMode === 'buysell'
-    && selectedCategory === 'All'
+  const heroItems = appMode === 'rental' ? activeFilteredListings : hotSaleListings;
+  const categoryShowcases = useMemo(
+    () => getRecentListingsByCategory(activeFilteredListings, MARKETPLACE_CATEGORIES),
+    [activeFilteredListings]
+  );
+  const showHomeShowcases = (
+    selectedCategory === 'All'
     && !selectedLocation
     && !searchTerm.trim()
     && !showAllListings
   );
+  const showCategoryShowcases = appMode === 'buysell' && showHomeShowcases;
+  const vehicleShowcase = showCategoryShowcases
+    ? categoryShowcases.find(({ category }) => category === 'Vehicles')
+    : null;
+  const otherCategoryShowcases = vehicleShowcase
+    ? categoryShowcases.filter(({ category }) => category !== 'Vehicles')
+    : categoryShowcases;
+  const recentRentalItems = appMode === 'rental' && showHomeShowcases
+    ? [...activeFilteredListings]
+      .sort((a, b) => {
+        const timestampA = Date.parse(a.created_at ?? '');
+        const timestampB = Date.parse(b.created_at ?? '');
+        return (Number.isFinite(timestampB) ? timestampB : 0)
+          - (Number.isFinite(timestampA) ? timestampA : 0);
+      })
+      .slice(0, 5)
+    : [];
+  const sideShowcaseItems = appMode === 'rental'
+    ? recentRentalItems
+    : vehicleShowcase?.listings || [];
   const renderListingCard = (item) => (
     <ListingCard
       key={item.id}
@@ -1159,14 +1179,14 @@ export default function App() {
     />
   );
   const renderListingCollage = (items, badgeLabel, badgeClass, badgeIcon, isPriority = false) => {
-    const [featuredItem, ...supportingItems] = items.slice(0, 5);
+    const [featuredItem, ...supportingItems] = items;
     if (!featuredItem) return null;
     const featuredItemLayout = supportingItems.length
       ? 'sm:col-span-1 sm:aspect-[1.05]'
       : 'sm:col-span-2 sm:aspect-[1.8]';
 
     return (
-      <div className="relative mx-1 grid grid-cols-[1.15fr_0.85fr] items-center gap-2 sm:mx-2 sm:gap-3">
+      <div className="relative mx-1 grid grid-cols-[minmax(0,1.15fr)_minmax(0,0.85fr)] items-start gap-2 sm:mx-2 sm:gap-3">
         <a
           href={`/listing/${encodeURIComponent(featuredItem.id)}`}
           onClick={(event) => interceptNavigation(event, () => handleCardClick(featuredItem))}
@@ -1192,7 +1212,7 @@ export default function App() {
           </div>
         </a>
         {supportingItems.length > 0 && (
-          <div className="col-span-2 flex flex-col gap-2 sm:col-span-1 sm:-ml-4 sm:translate-y-3">
+          <div className="col-span-2 flex flex-col gap-2 sm:col-span-1 sm:translate-y-3">
             {supportingItems.map((item) => (
               <a
                 key={item.id}
@@ -1990,48 +2010,54 @@ export default function App() {
             <div className="pointer-events-none absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-amber-100/80 blur-3xl" />
             <div className="relative mx-auto flex w-full max-w-[1440px] flex-col gap-0 px-5 pb-3 pt-0 sm:px-8 md:pb-3 md:pt-0 lg:px-12 lg:pb-4 lg:pt-0">
               <div className="relative h-20 w-full">
-                {appMode === 'buysell' && (
+                {appMode && (
                   <div aria-hidden="true" className="hero-vehicle-layer pointer-events-none absolute z-10 overflow-hidden">
-                    <div className="hero-vehicle-runner hero-vehicle-car">
-                      <svg viewBox="0 0 310 104" className="h-16 w-48 text-orange-600" fill="none">
-                        <g className="hero-sale-flag">
-                          <path d="M8 18Q54 28 96 18l29 16-29 17Q52 42 8 54Z" fill="#dc2626" />
-                          <text x="18" y="33" fill="white" fontSize="12" fontWeight="900" letterSpacing="1">ON SALE</text>
-                          <text x="18" y="47" fill="white" fontSize="10" fontWeight="900" letterSpacing="1">HURRY UP</text>
-                        </g>
-                        <path d="M124 35q10 3 18 12" stroke="#b91c1c" strokeDasharray="4 4" strokeWidth="3" />
-                        <g className="hero-vehicle-body">
-                          <path d="M137 62h10l15-25q5-8 15-8h46q11 0 17 9l17 24h8a10 10 0 0 1 10 10v8H128v-7q0-9 9-11Z" fill="currentColor" />
-                          <path d="M165 34h15v20h-31l13-18q1-2 3-2Zm22 0h26q5 0 8 4l11 16h-45Z" fill="white" fillOpacity=".72" />
-                          <circle cx="162" cy="81" r="11" fill="#1e293b" />
-                          <circle cx="162" cy="81" r="5" fill="#cbd5e1" />
-                          <circle cx="233" cy="81" r="11" fill="#1e293b" />
-                          <circle cx="233" cy="81" r="5" fill="#cbd5e1" />
-                        </g>
-                      </svg>
-                    </div>
-                    <div className="hero-vehicle-runner hero-vehicle-bike">
-                      <svg viewBox="0 0 310 104" className="h-16 w-48 text-slate-800" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5">
-                        <g className="hero-sale-flag">
-                          <path d="M8 19Q54 28 96 18l29 16-29 17Q52 42 8 55Z" fill="#ea580c" stroke="none" />
-                          <text x="18" y="33" fill="white" fontSize="12" fontWeight="900" letterSpacing="1" stroke="none">ON SALE</text>
-                          <text x="18" y="47" fill="white" fontSize="10" fontWeight="900" letterSpacing="1" stroke="none">HURRY UP</text>
-                        </g>
-                        <path d="M124 35q11 3 18 12" stroke="#c2410c" strokeDasharray="4 4" strokeWidth="3" />
-                        <g className="hero-vehicle-body">
-                          <circle cx="174" cy="78" r="19" />
-                          <circle cx="264" cy="78" r="19" />
-                          <path d="m174 78 25-39 22 39h43l10-30M199 39h29m-7 39h-30m22 0-14-28m21-11 12 39M199 39h-14m49-3h21l8 12" strokeWidth="6" />
-                          <path d="M205 48h31l16 10h-30l-17-10Zm-12-12h16l7 5h-20l-3-5Z" fill="currentColor" stroke="none" />
-                          <circle cx="274" cy="48" r="4" fill="#fbbf24" stroke="none" />
-                        </g>
-                      </svg>
-                    </div>
+                    {appMode === 'buysell' && (
+                      <>
+                        <div className="hero-vehicle-runner hero-vehicle-car">
+                          <svg viewBox="0 0 310 104" className="h-16 w-48 text-orange-600" fill="none">
+                            <g className="hero-sale-flag">
+                              <path d="M8 18Q54 28 96 18l29 16-29 17Q52 42 8 54Z" fill="#dc2626" />
+                              <text x="18" y="33" fill="white" fontSize="12" fontWeight="900" letterSpacing="1">ON SALE</text>
+                              <text x="18" y="47" fill="white" fontSize="10" fontWeight="900" letterSpacing="1">HURRY UP</text>
+                            </g>
+                            <path d="M124 35q10 3 18 12" stroke="#b91c1c" strokeDasharray="4 4" strokeWidth="3" />
+                            <g className="hero-vehicle-body">
+                              <path d="M137 62h10l15-25q5-8 15-8h46q11 0 17 9l17 24h8a10 10 0 0 1 10 10v8H128v-7q0-9 9-11Z" fill="currentColor" />
+                              <path d="M165 34h15v20h-31l13-18q1-2 3-2Zm22 0h26q5 0 8 4l11 16h-45Z" fill="white" fillOpacity=".72" />
+                              <circle cx="162" cy="81" r="11" fill="#1e293b" />
+                              <circle cx="162" cy="81" r="5" fill="#cbd5e1" />
+                              <circle cx="233" cy="81" r="11" fill="#1e293b" />
+                              <circle cx="233" cy="81" r="5" fill="#cbd5e1" />
+                            </g>
+                          </svg>
+                        </div>
+                        <div className="hero-vehicle-runner hero-vehicle-bike">
+                          <svg viewBox="0 0 310 104" className="h-16 w-48 text-slate-800" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5">
+                            <g className="hero-sale-flag">
+                              <path d="M8 19Q54 28 96 18l29 16-29 17Q52 42 8 55Z" fill="#ea580c" stroke="none" />
+                              <text x="18" y="33" fill="white" fontSize="12" fontWeight="900" letterSpacing="1" stroke="none">ON SALE</text>
+                              <text x="18" y="47" fill="white" fontSize="10" fontWeight="900" letterSpacing="1" stroke="none">HURRY UP</text>
+                            </g>
+                            <path d="M124 35q11 3 18 12" stroke="#c2410c" strokeDasharray="4 4" strokeWidth="3" />
+                            <g className="hero-vehicle-body">
+                              <circle cx="174" cy="78" r="19" />
+                              <circle cx="264" cy="78" r="19" />
+                              <path d="m174 78 25-39 22 39h43l10-30M199 39h29m-7 39h-30m22 0-14-28m21-11 12 39M199 39h-14m49-3h21l8 12" strokeWidth="6" />
+                              <path d="M205 48h31l16 10h-30l-17-10Zm-12-12h16l7 5h-20l-3-5Z" fill="currentColor" stroke="none" />
+                              <circle cx="274" cy="48" r="4" fill="#fbbf24" stroke="none" />
+                            </g>
+                          </svg>
+                        </div>
+                      </>
+                    )}
                     <div className="hero-vehicle-runner hero-banner-runner">
                       <svg viewBox="0 0 520 100" className="h-16 w-80" fill="none">
                         <g className="hero-sale-flag">
                           <path d="M12 21C110 10 220 30 337 19L354 42 337 65C220 54 110 74 12 62Z" fill="#dc2626" stroke="#991b1b" strokeWidth="3" />
-                          <text className="hero-banner-word hero-banner-word-sale" x="34" y="52" fill="white" fontSize="19" fontWeight="900" letterSpacing="1">ON SALE</text>
+                          <text className={`hero-banner-word ${appMode === 'rental' ? 'hero-banner-word-rent' : 'hero-banner-word-sale'}`} x="34" y="52" fill="white" fontSize="19" fontWeight="900" letterSpacing="1">
+                            {appMode === 'rental' ? 'RENT EVERYTHING' : 'ON SALE'}
+                          </text>
                           <text className="hero-banner-word hero-banner-word-hurry" x="34" y="52" fill="white" fontSize="19" fontWeight="900" letterSpacing="1">HURRY UP</text>
                         </g>
                         <path d="M351 42Q380 46 410 50" stroke="#92400e" strokeDasharray="5 4" strokeLinecap="round" strokeWidth="3" />
@@ -2052,29 +2078,48 @@ export default function App() {
                 )}
               </div>
 
-              <div className="relative -mt-4 w-full max-w-2xl">
-                <div className="pointer-events-none absolute -left-5 top-8 h-24 w-24 rounded-[2rem] bg-amber-300/70 rotate-12 sm:-left-8" />
-                <div className="pointer-events-none absolute -right-3 bottom-5 h-32 w-32 rounded-full border-[18px] border-orange-200/80 sm:-right-6" />
-                {heroItems.length > 0 ? (
-                  renderListingCollage(
-                    heroItems,
-                    appMode === 'rental' ? 'Rental picks' : 'Hot Sales',
-                    appMode === 'rental'
-                      ? 'bg-amber-500'
-                      : 'hot-sales-hero-badge bg-gradient-to-r from-rose-600 to-orange-500 shadow-rose-900/25',
-                    appMode === 'rental' ? <Home size={13} /> : <Flame size={13} fill="currentColor" />,
-                    true
-                  )
-                ) : (
-                  <div className="relative mx-4 flex aspect-[1.4] items-center justify-center overflow-hidden rounded-[2rem] bg-gradient-to-br from-orange-500 via-orange-600 to-rose-700 p-8 shadow-2xl shadow-orange-950/20 sm:mx-8">
-                    <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full border-[28px] border-white/10" />
-                    <div className="absolute -bottom-16 -left-12 h-60 w-60 rounded-full bg-amber-300/20 blur-2xl" />
-                    <div className="relative text-center">
-                      <img src="/logo.png" alt="Kinmel" className="mx-auto h-28 w-28 rounded-3xl bg-white p-2 shadow-xl sm:h-32 sm:w-32" />
-                      <p className="mt-5 text-xl font-black tracking-tight text-white sm:text-2xl">Discover something good.</p>
-                      <p className="mt-2 text-sm font-medium text-orange-100">Local listings, all in one place.</p>
+              <div className={`grid w-full gap-8 ${sideShowcaseItems.length > 0 ? 'md:grid-cols-2' : 'grid-cols-1'}`}>
+                <div className="relative -mt-4 w-full max-w-2xl">
+                  <div className="pointer-events-none absolute -left-5 top-8 h-24 w-24 rounded-[2rem] bg-amber-300/70 rotate-12 sm:-left-8" />
+                  <div className="pointer-events-none absolute -right-3 bottom-5 h-32 w-32 rounded-full border-[18px] border-orange-200/80 sm:-right-6" />
+                  {heroItems.length > 0 ? (
+                    renderListingCollage(
+                      heroItems,
+                      appMode === 'rental' ? 'Rental picks' : 'Hot Sales',
+                      appMode === 'rental'
+                        ? 'bg-amber-500'
+                        : 'hot-sales-hero-badge bg-gradient-to-r from-rose-600 to-orange-500 shadow-rose-900/25',
+                      appMode === 'rental' ? <Home size={13} /> : <Flame size={13} fill="currentColor" />,
+                      true
+                    )
+                  ) : (
+                    <div className="relative mx-4 flex aspect-[1.4] items-center justify-center overflow-hidden rounded-[2rem] bg-gradient-to-br from-orange-500 via-orange-600 to-rose-700 p-8 shadow-2xl shadow-orange-950/20 sm:mx-8">
+                      <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full border-[28px] border-white/10" />
+                      <div className="absolute -bottom-16 -left-12 h-60 w-60 rounded-full bg-amber-300/20 blur-2xl" />
+                      <div className="relative text-center">
+                        <img src="/logo.png" alt="Kinmel" className="mx-auto h-28 w-28 rounded-3xl bg-white p-2 shadow-xl sm:h-32 sm:w-32" />
+                        <p className="mt-5 text-xl font-black tracking-tight text-white sm:text-2xl">Discover something good.</p>
+                        <p className="mt-2 text-sm font-medium text-orange-100">Local listings, all in one place.</p>
+                      </div>
                     </div>
-                  </div>
+                  )}
+                </div>
+                {sideShowcaseItems.length > 0 && (
+                  <section
+                    aria-label={appMode === 'rental' ? 'Recently added rentals' : 'Recently added vehicles'}
+                    className="relative -mt-4 w-full max-w-2xl"
+                  >
+                    <div className="pointer-events-none absolute -left-5 top-8 h-24 w-24 rotate-12 rounded-[2rem] bg-amber-300/70 sm:-left-8" />
+                    <div className="pointer-events-none absolute -right-3 bottom-5 h-32 w-32 rounded-full border-[18px] border-orange-200/80 sm:-right-6" />
+                    <div className="relative">
+                      {renderListingCollage(
+                        sideShowcaseItems,
+                        'Recently added',
+                        'bg-orange-600',
+                        appMode === 'rental' ? <Home size={13} /> : <span>{CATEGORY_ICONS.Vehicles}</span>
+                      )}
+                    </div>
+                  </section>
                 )}
               </div>
             </div>
@@ -2129,9 +2174,9 @@ export default function App() {
                     Try again
                   </button>
                 </div>
-              ) : showCategoryShowcases && categoryShowcases.length > 0 ? (
+              ) : showCategoryShowcases && otherCategoryShowcases.length > 0 ? (
                 <div className="space-y-8">
-                  {categoryShowcases.map(({ category, listings: categoryItems }) => {
+                  {otherCategoryShowcases.map(({ category, listings: categoryItems }) => {
                     const headingId = `recent-${slugify(category)}-heading`;
                     return (
                       <section key={category} aria-labelledby={headingId}>
