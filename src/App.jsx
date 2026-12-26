@@ -1,9 +1,10 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
-import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw } from 'lucide-react';
+import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw, Flame, ChevronDown } from 'lucide-react';
 import {
   HOME_PAGE_METADATA,
   HOME_PAGE_STRUCTURED_DATA,
+  MARKETPLACE_CATEGORIES,
   canonicalUrl,
   categoryFromSlug,
   categoryPageMetadata,
@@ -21,11 +22,16 @@ import {
   listingPath,
   PENDING_LISTING_LOGIN_KEY,
 } from './routing';
-import { getListingStatus, isHotSaleListing, isListingVisible } from './listingUtils';
+import {
+  getListingStatus,
+  getRecentListingsByCategory,
+  isHotSaleListing,
+  isListingVisible,
+} from './listingUtils';
 import ListingCard, { ImageSlider } from './components/ListingCard';
-import HotSalesSection from './components/HotSalesSection';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage';
 import SignInModal from './SignInModal';
+import { requestLocalListingsApi } from './localListingsApi';
 
 function updateMeta(selector, attributes) {
   let element = document.head.querySelector(selector);
@@ -66,6 +72,18 @@ const ASSIGNABLE_TEAM_ROLES = [
   { value: 'responder', label: 'Responder' },
 ];
 
+const CATEGORY_ICONS = {
+  Construction: '🧱',
+  Vehicles: '🚗',
+  'Real Estate': '🏠',
+  'Mobile Phones': '📱',
+  Computers: '💻',
+  Electronics: '🔌',
+  'Home & Furniture': '🛋️',
+  Fashion: '👗',
+  Jobs: '💼',
+};
+
 export default function App() {
   const initialRoute = getRouteSelection(window.location.pathname);
   const [user, setUser] = useState(null);
@@ -75,10 +93,12 @@ export default function App() {
   const [listings, setListings] = useState([]);
   const [hotSaleListings, setHotSaleListings] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [listingsError, setListingsError] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [selectedCategory, setSelectedCategory] = useState(initialRoute.category);
   const [selectedLocation, setSelectedLocation] = useState(initialRoute.location);
   const [sortMode, setSortMode] = useState('recommended');
+  const [showAllListings, setShowAllListings] = useState(false);
 
   const [appMode, setAppMode] = useState('buysell');
 
@@ -91,6 +111,7 @@ export default function App() {
   );
   const [isSignInModalOpen, setIsSignInModalOpen] = useState(false);
   const [signInNotice, setSignInNotice] = useState('');
+  const [signUpOnOpen, setSignUpOnOpen] = useState(false);
 
   // State for direct URL listing lookup & Undo feedback
   const [pendingUrlListingId, setPendingUrlListingId] = useState(
@@ -143,6 +164,13 @@ export default function App() {
   const [updatingRole, setUpdatingRole] = useState(false);
 
   const categories = ['Construction', 'Vehicles', 'Real Estate', 'Mobile Phones', 'Computers', 'Electronics', 'Home & Furniture', 'Fashion', 'Jobs'];
+  const locationOptions = useMemo(() => {
+    const locations = new Map();
+    listings.forEach((listing) => {
+      if (listing.city) locations.set(slugify(listing.city), listing.city);
+    });
+    return [...locations.entries()].sort(([, a], [, b]) => a.localeCompare(b));
+  }, [listings]);
 
   const changeAppMode = (mode) => {
     setAppMode(mode);
@@ -162,16 +190,23 @@ export default function App() {
     }
 
     if (logClick && item?.id) {
-      supabase.from('listing_clicks').insert([
-        {
-          listing_id: item.id,
-          owner_id: item.user_id,
-          viewer_id: user ? user.id : null,
-          viewer_email: user ? user.email : 'Guest Visitor'
-        }
-      ]).then(({ error }) => {
-        if (error) console.error('Error logging click:', error);
-      });
+      if (import.meta.env.DEV) {
+        requestLocalListingsApi(supabase, '/api/local/listing-clicks', {
+          method: 'POST',
+          body: { listingId: item.id },
+        }).catch((error) => console.error('Error logging click:', error.message));
+      } else {
+        supabase.from('listing_clicks').insert([
+          {
+            listing_id: item.id,
+            owner_id: item.user_id,
+            viewer_id: user ? user.id : null,
+            viewer_email: user ? user.email : 'Guest Visitor'
+          }
+        ]).then(({ error }) => {
+          if (error) console.error('Error logging click:', error);
+        });
+      }
     }
   };
 
@@ -214,15 +249,30 @@ export default function App() {
         const pendingQueue = JSON.parse(localStorage.getItem('offline_ad_queue') || '[]');
         if (pendingQueue.length > 0) {
           console.log('Back online! Syncing pending offline posts...');
+          const failedQueue = [];
           for (const adPayload of pendingQueue) {
             try {
-              await supabase.from('listings').insert([adPayload]);
+              if (import.meta.env.DEV) {
+                await requestLocalListingsApi(supabase, '/api/local/listings', {
+                  method: 'POST',
+                  body: adPayload,
+                });
+              } else {
+                const { error } = await supabase.from('listings').insert([adPayload]);
+                if (error) throw error;
+              }
             } catch (err) {
               console.error('Failed syncing offline ad:', err);
+              failedQueue.push(adPayload);
             }
           }
-          localStorage.removeItem('offline_ad_queue');
-          alert('Your offline posted ads have been synced successfully!');
+          if (failedQueue.length > 0) {
+            localStorage.setItem('offline_ad_queue', JSON.stringify(failedQueue));
+            alert(`${failedQueue.length} offline ad(s) could not sync and remain saved for retry.`);
+          } else {
+            localStorage.removeItem('offline_ad_queue');
+            alert('Your offline posted ads have been synced successfully!');
+          }
           fetchListings();
         }
       }
@@ -236,6 +286,7 @@ export default function App() {
       setUser(currentUser);
       if (currentUser) fetchUserRole(currentUser.id);
       setAuthReady(true);
+      fetchListings();
 
       if (session && window.location.hash) {
         window.history.replaceState(null, '', window.location.pathname);
@@ -243,9 +294,10 @@ export default function App() {
     }).catch((error) => {
       console.error('Error restoring auth session:', error);
       setAuthReady(true);
+      fetchListings();
     });
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+    const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
       const currentUser = session?.user ?? null;
       setUser(currentUser);
       setAuthReady(true);
@@ -259,9 +311,9 @@ export default function App() {
       if (window.location.hash) {
         window.history.replaceState(null, '', window.location.pathname);
       }
-    });
 
-    fetchListings();
+      if (event !== 'INITIAL_SESSION') fetchListings();
+    });
 
     return () => {
       window.removeEventListener('resize', handleResize);
@@ -319,15 +371,21 @@ export default function App() {
 
     if (!loading) {
       let active = true;
-      supabase
-        .from('listings')
-        .select('*')
-        .eq('id', pendingUrlListingId)
-        .single()
-        .then(({ data, error }) => {
+      const listingRequest = import.meta.env.DEV
+        ? requestLocalListingsApi(supabase, `/api/local/listings/${encodeURIComponent(pendingUrlListingId)}`)
+          .then(({ listing }) => ({ data: listing, error: null }))
+          .catch((error) => ({ data: null, error }))
+        : supabase
+          .from('listings')
+          .select('*')
+          .eq('id', pendingUrlListingId)
+          .single();
+      listingRequest.then(({ data, error }) => {
           if (!active) return;
           if (!error && data) {
             openListingWithUrl(data, { logClick: true, pushState: false });
+          } else if (error) {
+            console.error('Error fetching direct listing:', error.message);
           }
           setPendingUrlListingId(null);
         });
@@ -387,16 +445,27 @@ export default function App() {
   async function fetchListings() {
     try {
       setLoading(true);
-      const { data, error } = await supabase
-        .from('listings')
-        .select('*')
-        .order('created_at', { ascending: false });
+      setListingsError('');
+      if (import.meta.env.DEV) {
+        const { listings: data, hotSales } = await requestLocalListingsApi(
+          supabase,
+          '/api/local/listings'
+        );
+        setListings(data || []);
+        setHotSaleListings((hotSales || []).filter(isHotSaleListing));
+      } else {
+        const { data, error } = await supabase
+          .from('listings')
+          .select('*')
+          .order('created_at', { ascending: false });
 
-      if (error) throw error;
-      setListings(data || []);
-      fetchHotSaleListings();
+        if (error) throw error;
+        setListings(data || []);
+        fetchHotSaleListings();
+      }
     } catch (err) {
       console.error('Error fetching listings:', err.message);
+      setListingsError(err.message || 'Could not load listings.');
     } finally {
       setLoading(false);
     }
@@ -404,6 +473,12 @@ export default function App() {
 
   async function fetchHotSaleListings() {
     try {
+      if (import.meta.env.DEV) {
+        const { hotSales } = await requestLocalListingsApi(supabase, '/api/local/listings');
+        setHotSaleListings((hotSales || []).filter(isHotSaleListing));
+        return;
+      }
+
       const { data, error } = await supabase
         .from('listings')
         .select('*')
@@ -424,6 +499,15 @@ export default function App() {
 
   async function fetchClickLogs() {
     try {
+      if (import.meta.env.DEV) {
+        const { clickLogs: data } = await requestLocalListingsApi(
+          supabase,
+          '/api/local/listing-clicks'
+        );
+        setClickLogs(data || []);
+        return;
+      }
+
       const { data, error } = await supabase
         .from('listing_clicks')
         .select(`
@@ -490,6 +574,13 @@ export default function App() {
   }
 
   const openSignInModal = () => {
+    setSignUpOnOpen(false);
+    setSignInNotice('');
+    setIsSignInModalOpen(true);
+  };
+
+  const openSignUpModal = () => {
+    setSignUpOnOpen(true);
     setSignInNotice('');
     setIsSignInModalOpen(true);
   };
@@ -521,14 +612,35 @@ export default function App() {
     openListingWithUrl(item, { logClick: true, pushState: true });
   };
 
+  const scrollToBrowseListings = () => {
+    window.requestAnimationFrame(() => {
+      document.getElementById('browse-listings')?.scrollIntoView({ behavior: 'smooth' });
+    });
+  };
+
+  const handleAllCategoriesNavigation = (event) => {
+    interceptNavigation(event, () => {
+      window.history.pushState({}, '', '/');
+      setSearchTerm('');
+      setSelectedCategory('All');
+      setSelectedLocation('');
+      setShowAllListings(true);
+      changeAppMode('buysell');
+      setCurrentView('marketplace');
+      scrollToBrowseListings();
+    });
+  };
+
   const handleCategoryNavigation = (event, category) => {
     interceptNavigation(event, () => {
       const target = `/category/${slugify(category)}`;
       window.history.pushState({ category }, '', target);
       setSelectedCategory(category);
       setSelectedLocation('');
+      setShowAllListings(false);
       changeAppMode('buysell');
       setCurrentView('marketplace');
+      scrollToBrowseListings();
     });
   };
 
@@ -538,9 +650,33 @@ export default function App() {
       window.history.pushState({ city }, '', target);
       setSelectedCategory('All');
       setSelectedLocation(slugify(city));
+      setShowAllListings(false);
       changeAppMode('buysell');
       setCurrentView('marketplace');
     });
+  };
+
+  const handleHeaderCategoryChange = (event) => {
+    const category = event.target.value;
+    const target = category === 'All' ? '/' : `/category/${slugify(category)}`;
+    window.history.pushState(category === 'All' ? {} : { category }, '', target);
+    setSelectedCategory(category);
+    setSelectedLocation('');
+    setShowAllListings(category === 'All');
+    changeAppMode('buysell');
+    setCurrentView('marketplace');
+    scrollToBrowseListings();
+  };
+
+  const handleHeaderLocationChange = (event) => {
+    const citySlug = event.target.value;
+    const city = locationOptions.find(([slug]) => slug === citySlug)?.[1];
+    window.history.pushState(city ? { city } : {}, '', city ? `/location/${citySlug}` : '/');
+    setSelectedCategory('All');
+    setSelectedLocation(citySlug);
+    setShowAllListings(false);
+    changeAppMode('buysell');
+    setCurrentView('marketplace');
   };
 
   const handleCopyListingLink = (item) => {
@@ -687,8 +823,16 @@ export default function App() {
       }
 
       if (editingItem) {
-        const { error } = await supabase.from('listings').update(payloadData).eq('id', editingItem.id);
-        if (error) throw error;
+        if (import.meta.env.DEV) {
+          await requestLocalListingsApi(
+            supabase,
+            `/api/local/listings/${encodeURIComponent(editingItem.id)}`,
+            { method: 'PATCH', body: payloadData }
+          );
+        } else {
+          const { error } = await supabase.from('listings').update(payloadData).eq('id', editingItem.id);
+          if (error) throw error;
+        }
         alert('Listing updated successfully!');
       } else {
         payloadData.user_id = user?.id;
@@ -696,8 +840,15 @@ export default function App() {
         payloadData.status = 'Active';
         payloadData.sold_at = null;
 
-        const { error } = await supabase.from('listings').insert([payloadData]);
-        if (error) throw error;
+        if (import.meta.env.DEV) {
+          await requestLocalListingsApi(supabase, '/api/local/listings', {
+            method: 'POST',
+            body: payloadData,
+          });
+        } else {
+          const { error } = await supabase.from('listings').insert([payloadData]);
+          if (error) throw error;
+        }
         alert(isOwnerOrAdmin ? 'Listing published successfully!' : 'Ad submitted successfully! It will appear publicly after review.');
       }
 
@@ -715,12 +866,19 @@ export default function App() {
 
   const handleApproveListing = async (id) => {
     try {
-      const { error } = await supabase
-        .from('listings')
-        .update({ is_approved: true })
-        .eq('id', id);
-
-      if (error) throw error;
+      if (import.meta.env.DEV) {
+        await requestLocalListingsApi(
+          supabase,
+          `/api/local/listings/${encodeURIComponent(id)}`,
+          { method: 'PATCH', body: { is_approved: true } }
+        );
+      } else {
+        const { error } = await supabase
+          .from('listings')
+          .update({ is_approved: true })
+          .eq('id', id);
+        if (error) throw error;
+      }
       setListings(listings.map(l => l.id === id ? { ...l, is_approved: true } : l));
     } catch (err) {
       alert('Error approving listing: ' + err.message);
@@ -736,12 +894,19 @@ export default function App() {
 
     try {
       setUpdatingSoldId(item.id);
-      const { error } = await supabase
-        .from('listings')
-        .update(updatePayload)
-        .eq('id', item.id);
-
-      if (error) throw error;
+      if (import.meta.env.DEV) {
+        await requestLocalListingsApi(
+          supabase,
+          `/api/local/listings/${encodeURIComponent(item.id)}`,
+          { method: 'PATCH', body: updatePayload }
+        );
+      } else {
+        const { error } = await supabase
+          .from('listings')
+          .update(updatePayload)
+          .eq('id', item.id);
+        if (error) throw error;
+      }
 
       const updatedItem = { ...item, ...updatePayload };
       setListings(listings.map(l => l.id === item.id ? updatedItem : l));
@@ -772,12 +937,19 @@ export default function App() {
     const isHotSale = !item.is_hot_sale;
     try {
       setUpdatingHotSaleId(item.id);
-      const { error } = await supabase
-        .from('listings')
-        .update({ is_hot_sale: isHotSale })
-        .eq('id', item.id);
-
-      if (error) throw error;
+      if (import.meta.env.DEV) {
+        await requestLocalListingsApi(
+          supabase,
+          `/api/local/listings/${encodeURIComponent(item.id)}`,
+          { method: 'PATCH', body: { is_hot_sale: isHotSale } }
+        );
+      } else {
+        const { error } = await supabase
+          .from('listings')
+          .update({ is_hot_sale: isHotSale })
+          .eq('id', item.id);
+        if (error) throw error;
+      }
 
       setListings((current) => current.map((listing) => (
         listing.id === item.id ? { ...listing, is_hot_sale: isHotSale } : listing
@@ -801,8 +973,16 @@ export default function App() {
     if (!confirm('Are you sure you want to delete this listing?')) return;
 
     try {
-      const { error } = await supabase.from('listings').delete().eq('id', item.id);
-      if (error) throw error;
+      if (import.meta.env.DEV) {
+        await requestLocalListingsApi(
+          supabase,
+          `/api/local/listings/${encodeURIComponent(item.id)}`,
+          { method: 'DELETE' }
+        );
+      } else {
+        const { error } = await supabase.from('listings').delete().eq('id', item.id);
+        if (error) throw error;
+      }
       setListings(listings.filter(l => l.id !== item.id));
       await fetchHotSaleListings();
       if (selectedItem?.id === item.id) closeSelectedItemModal();
@@ -945,6 +1125,98 @@ export default function App() {
     && String(item.status || 'Active').toLowerCase() === 'active'
     && !String(item.category || '').toLowerCase().startsWith('rental:')
   ));
+  const heroItems = (
+    appMode === 'buysell' && hotSaleListings.length > 0
+      ? hotSaleListings
+      : filteredListings
+  ).slice(0, 3);
+  const categoryShowcases = useMemo(
+    () => getRecentListingsByCategory(filteredListings, MARKETPLACE_CATEGORIES),
+    [filteredListings]
+  );
+  const showCategoryShowcases = (
+    appMode === 'buysell'
+    && selectedCategory === 'All'
+    && !selectedLocation
+    && !searchTerm.trim()
+    && !showAllListings
+  );
+  const renderListingCard = (item) => (
+    <ListingCard
+      key={item.id}
+      item={item}
+      images={getItemImages(item)}
+      canModify={isEditor || (user && item.user_id === user.id)}
+      canDelete={isOwner || (user && item.user_id === user.id)}
+      isEditor={isEditor}
+      onOpen={(event, listing) => interceptNavigation(
+        event,
+        () => handleCardClick(listing)
+      )}
+      onLocationClick={handleLocationNavigation}
+      onEdit={openEditModal}
+      onDelete={handleDeleteListing}
+    />
+  );
+  const renderListingCollage = (items, badgeLabel, badgeClass, badgeIcon, isPriority = false) => {
+    const [featuredItem, ...supportingItems] = items.slice(0, 5);
+    if (!featuredItem) return null;
+    const featuredItemLayout = supportingItems.length
+      ? 'sm:col-span-1 sm:aspect-[1.05]'
+      : 'sm:col-span-2 sm:aspect-[1.8]';
+
+    return (
+      <div className="relative mx-1 grid grid-cols-[1.15fr_0.85fr] items-center gap-2 sm:mx-2 sm:gap-3">
+        <a
+          href={`/listing/${encodeURIComponent(featuredItem.id)}`}
+          onClick={(event) => interceptNavigation(event, () => handleCardClick(featuredItem))}
+          className={`group relative col-span-2 block overflow-hidden rounded-2xl bg-slate-200 shadow-xl shadow-orange-950/15 aspect-[1.7] ${featuredItemLayout}`}
+          aria-label={`View ${featuredItem.title}`}
+        >
+          <img
+            src={getItemImages(featuredItem)[0] || '/logo.png'}
+            alt={featuredItem.title}
+            className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
+            loading={isPriority ? 'eager' : 'lazy'}
+            fetchpriority={isPriority ? 'high' : undefined}
+          />
+          <div className="absolute inset-0 bg-gradient-to-t from-slate-950/80 via-slate-950/5 to-transparent" />
+          <span className={`absolute left-3 top-3 inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-[10px] font-black uppercase tracking-[0.08em] text-white shadow-lg ${badgeClass}`}>
+            {badgeIcon}
+            {badgeLabel}
+          </span>
+          <div className="absolute inset-x-0 bottom-0 p-3 text-white sm:p-4">
+            <p className="text-[10px] font-semibold uppercase tracking-[0.16em] text-white/75">{featuredItem.city || 'Nepal'}</p>
+            <p className="mt-1 line-clamp-1 text-sm font-extrabold sm:text-base">{featuredItem.title}</p>
+            <p className="mt-1 text-sm font-bold text-amber-300">NPR {Number(featuredItem.price || 0).toLocaleString('en-IN')}</p>
+          </div>
+        </a>
+        {supportingItems.length > 0 && (
+          <div className="col-span-2 flex flex-col gap-2 sm:col-span-1 sm:-ml-4 sm:translate-y-3">
+            {supportingItems.map((item) => (
+              <a
+                key={item.id}
+                href={`/listing/${encodeURIComponent(item.id)}`}
+                onClick={(event) => interceptNavigation(event, () => handleCardClick(item))}
+                className="group flex min-w-0 items-center gap-2 rounded-xl border border-white/80 bg-white/95 p-2 shadow-lg shadow-slate-900/10 backdrop-blur transition hover:-translate-y-0.5"
+              >
+                <img
+                  src={getItemImages(item)[0] || '/logo.png'}
+                  alt=""
+                  loading="lazy"
+                  className="h-11 w-11 shrink-0 rounded-lg object-cover sm:h-12 sm:w-12"
+                />
+                <span className="min-w-0">
+                  <span className="block truncate text-[11px] font-bold text-slate-800">{item.title}</span>
+                  <span className="mt-1 block text-[10px] font-extrabold text-orange-700">NPR {Number(item.price || 0).toLocaleString('en-IN')}</span>
+                </span>
+              </a>
+            ))}
+          </div>
+        )}
+      </div>
+    );
+  };
 
   const filteredClicksByDate = clickLogs.filter(log => {
     if (!clickDateFilter) return true;
@@ -1144,78 +1416,116 @@ export default function App() {
 
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col font-sans pb-20 md:pb-0">
-      <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-white/95 shadow-sm shadow-slate-900/[0.03] backdrop-blur-xl">
-        <div className="mx-auto flex h-[4.25rem] max-w-7xl items-center justify-between gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-2.5 md:gap-3">
+      <header className="sticky top-0 z-50 border-b border-slate-200 bg-white shadow-sm shadow-slate-900/[0.04]">
+        <div className="mx-auto flex min-h-[4.5rem] max-w-[1440px] items-center gap-3 px-3 py-2 sm:px-5 lg:px-8">
+          <div className="flex shrink-0 items-center gap-2.5">
             <div className="min-w-0">
               {user && (
-                <div className="mb-0.5 truncate text-[10px] font-semibold leading-none text-slate-500 md:text-xs">
+                <div className="mb-0.5 truncate text-[10px] font-semibold leading-none text-slate-500">
                   Hello! {user.user_metadata?.full_name || user.email?.split('@')[0]}
                 </div>
               )}
-              <div className="flex items-center gap-2">
-                <a
-                  href="#"
-                  onClick={(e) => {
-                    e.preventDefault();
-                    setSearchTerm('');
-                    setSelectedCategory('All');
-                    setCurrentView('marketplace');
-                    fetchListings();
-                  }}
-                  title="Refresh and bring back to all"
-                  className="flex items-center gap-2.5 leading-tight"
-                >
-                  <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-orange-600 text-base font-black text-white shadow-sm shadow-orange-600/20">K</span>
-                  <span className="text-xl font-extrabold tracking-tight text-slate-900 md:text-[1.35rem]">Kinmel</span>
-                </a>
-                <span className="hidden rounded-full border border-orange-100 bg-orange-50 px-2.5 py-1 text-[10px] font-bold text-orange-700 sm:inline-flex">Nepal</span>
-              </div>
+              <a
+                href="/"
+                onClick={(event) => {
+                  event.preventDefault();
+                  setSearchTerm('');
+                  setSelectedCategory('All');
+                  setSelectedLocation('');
+                  setShowAllListings(false);
+                  setCurrentView('marketplace');
+                  window.history.pushState({}, '', '/');
+                  fetchListings();
+                }}
+                title="Browse all listings"
+                className="flex items-center gap-2 leading-tight"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-600 text-lg font-black text-white shadow-sm shadow-orange-600/20">K</span>
+                <span className="text-xl font-extrabold tracking-tight text-slate-900 md:text-[1.35rem]">Kinmel</span>
+              </a>
             </div>
 
             {appMode && (
               <button
                 onClick={() => changeAppMode(appMode === 'rental' ? 'buysell' : 'rental')}
                 aria-label={`Switch from ${appMode === 'rental' ? 'rental' : 'buy and sell'} mode`}
-                className="ml-1 inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-bold text-slate-600 shadow-sm transition hover:border-orange-200 hover:text-orange-700 sm:px-3"
+                className="inline-flex shrink-0 items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-2 py-2 text-[10px] font-bold text-slate-600 transition hover:border-orange-200 hover:text-orange-700 sm:px-2.5 sm:text-[11px]"
               >
                 {appMode === 'rental' ? <Home size={14} /> : <ShoppingBag size={14} />}
                 <span className="hidden sm:inline">{appMode === 'rental' ? 'Rental' : 'Buy / Sell'}</span>
-                <span className="sm:hidden">Switch</span>
+                <span className="sm:hidden">Mode</span>
               </button>
             )}
           </div>
 
-          <div className="hidden md:flex flex-1 max-w-md mx-8">
-            <div className="relative w-full">
-              <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"><Search size={17} /></span>
+          <label className="relative hidden h-12 w-40 shrink-0 items-center gap-2 rounded-2xl border border-slate-200 bg-white px-3 shadow-sm lg:flex">
+            <MapPin size={18} className="shrink-0 text-orange-600" />
+            <select
+              aria-label="Filter listings by location"
+              value={selectedLocation || ''}
+              onChange={handleHeaderLocationChange}
+              className="h-full min-w-0 flex-1 appearance-none bg-transparent pr-4 text-sm font-semibold text-slate-700 outline-none"
+            >
+              <option value="">Nepal</option>
+              {selectedLocation && !locationOptions.some(([slug]) => slug === selectedLocation) && (
+                <option value={selectedLocation}>{selectedLocation.replace(/-/g, ' ')}</option>
+              )}
+              {locationOptions.map(([slug, city]) => (
+                <option key={slug} value={slug}>{city}</option>
+              ))}
+            </select>
+            <ChevronDown size={15} className="pointer-events-none absolute right-3 text-slate-400" />
+          </label>
+
+          <div className="hidden min-w-0 flex-1 items-center md:flex">
+            <div className="flex h-12 min-w-0 w-full max-w-[38rem] overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition focus-within:border-orange-300 focus-within:ring-4 focus-within:ring-orange-100">
+              <label className="relative flex w-28 shrink-0 items-center border-r border-slate-200 bg-slate-50">
+                <span className="sr-only">Search category</span>
+                <select
+                  aria-label="Search category"
+                  value={categories.includes(selectedCategory) ? selectedCategory : 'All'}
+                  onChange={handleHeaderCategoryChange}
+                  className="h-full w-full appearance-none bg-transparent pl-3 pr-7 text-xs font-semibold text-slate-700 outline-none"
+                >
+                  <option value="All">All</option>
+                  {categories.map((category) => <option key={category} value={category}>{category}</option>)}
+                </select>
+                <ChevronDown size={13} className="pointer-events-none absolute right-2 text-slate-400" />
+              </label>
               <input
-                type="text"
-                placeholder="Search listings..."
+                type="search"
+                placeholder="Search cars, homes, phones..."
                 aria-label="Search listings"
-                className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-100"
+                className="min-w-0 flex-1 bg-transparent px-4 text-sm text-slate-800 outline-none placeholder:text-slate-400"
                 value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
+                onChange={(event) => setSearchTerm(event.target.value)}
               />
+              <span aria-hidden="true" className="flex w-12 shrink-0 items-center justify-center bg-orange-600 text-white">
+                <Search size={19} />
+              </span>
             </div>
           </div>
 
-          <div className="flex items-center space-x-2">
+          <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
             <button
               onClick={handleInstallClick}
-              className="hidden items-center rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-bold text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-orange-700 lg:flex"
+              aria-label="Install Kinmel app"
+              title="Install app"
+              className="hidden h-10 w-10 items-center justify-center rounded-xl border border-slate-200 text-slate-600 transition hover:border-orange-200 hover:bg-orange-50 hover:text-orange-700 xl:flex"
             >
-              <Download size={14} className="mr-1.5" /> App
+              <Download size={17} />
             </button>
 
             {user && (
               <button
                 onClick={() => setCurrentView(currentView === 'my-dashboard' ? 'marketplace' : 'my-dashboard')}
-                className={`hidden items-center rounded-xl px-3 py-2.5 text-xs font-semibold transition md:flex ${
-                  currentView === 'my-dashboard' ? 'bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border border-slate-200 bg-white text-slate-700 hover:border-orange-200 hover:text-orange-700'
+                aria-label="My dashboard"
+                title="My dashboard"
+                className={`hidden h-10 w-10 items-center justify-center rounded-xl transition xl:flex ${
+                  currentView === 'my-dashboard' ? 'bg-orange-600 text-white' : 'border border-slate-200 text-slate-600 hover:border-orange-200 hover:text-orange-700'
                 }`}
               >
-                <UserCheck size={14} className="mr-1.5" /> My Dashboard
+                <UserCheck size={17} />
               </button>
             )}
 
@@ -1228,13 +1538,15 @@ export default function App() {
                     if (isOwner) fetchTeamMembers();
                   }
                 }}
-                className={`relative hidden items-center rounded-xl px-3 py-2.5 text-xs font-semibold transition md:flex ${
-                  currentView === 'admin-dashboard' ? 'bg-slate-900 text-white' : 'border border-slate-200 bg-white text-slate-700 hover:border-orange-200 hover:text-orange-700'
+                aria-label="Control center"
+                title="Control center"
+                className={`relative hidden h-10 w-10 items-center justify-center rounded-xl transition xl:flex ${
+                  currentView === 'admin-dashboard' ? 'bg-slate-900 text-white' : 'border border-slate-200 text-slate-600 hover:border-orange-200 hover:text-orange-700'
                 }`}
               >
-                <ShieldAlert size={14} className="mr-1.5" /> Control Center
+                <ShieldAlert size={17} />
                 {pendingListings.length > 0 && currentView !== 'admin-dashboard' && (
-                  <span className="absolute -right-1.5 -top-1.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white ring-2 ring-white">
+                  <span className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[9px] font-bold text-white ring-2 ring-white">
                     {pendingListings.length}
                   </span>
                 )}
@@ -1242,42 +1554,95 @@ export default function App() {
             )}
 
             {user ? (
-              <div className="flex items-center space-x-2">
+              <>
                 <button
                   onClick={openCreateModal}
-                  className="flex items-center rounded-xl bg-orange-600 px-3 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700"
+                  className="inline-flex h-10 items-center gap-1.5 rounded-xl border-2 border-orange-500 bg-white px-3 text-xs font-extrabold uppercase tracking-wide text-slate-800 shadow-sm transition hover:bg-orange-50"
                 >
-                  <PlusCircle size={14} className="mr-1" /> Post
+                  <PlusCircle size={15} className="text-orange-600" /> Sell
                 </button>
-                <button 
-                  onClick={handleLogout} 
-                  title="Sign Out"
-                  className="flex items-center justify-center rounded-xl p-2 text-slate-500 transition hover:bg-rose-50 hover:text-rose-600"
+                <button
+                  onClick={handleLogout}
+                  title="Sign out"
+                  aria-label="Sign out"
+                  className="hidden h-10 w-10 items-center justify-center rounded-xl text-slate-500 transition hover:bg-rose-50 hover:text-rose-600 sm:flex"
                 >
                   <LogOut size={18} />
                 </button>
-              </div>
+              </>
             ) : (
-              <button onClick={openSignInModal} className="rounded-xl bg-orange-600 px-3.5 py-2.5 text-xs font-bold text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700">
-                Sign in
-              </button>
+              <>
+                <button
+                  onClick={openSignInModal}
+                  className="hidden rounded-lg px-2 py-2 text-xs font-semibold text-slate-700 transition hover:text-orange-700 sm:inline-flex"
+                >
+                  Login
+                </button>
+                <button
+                  onClick={openSignUpModal}
+                  className="hidden rounded-xl border border-orange-200 bg-orange-50 px-3 py-2 text-xs font-bold text-orange-700 transition hover:border-orange-300 hover:bg-orange-100 md:inline-flex"
+                >
+                  Register
+                </button>
+                <button
+                  onClick={openSignInModal}
+                  className="inline-flex h-10 items-center gap-1 rounded-xl bg-orange-600 px-3 text-xs font-extrabold uppercase tracking-wide text-white shadow-sm shadow-orange-600/20 transition hover:bg-orange-700 sm:px-3.5"
+                >
+                  <PlusCircle size={15} /> Sell
+                </button>
+              </>
             )}
           </div>
         </div>
 
-        <div className="px-4 pb-3 md:hidden">
-          <div className="relative w-full">
-            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"><Search size={15} /></span>
+        <div className="px-3 pb-3 md:hidden">
+          <div className="relative mx-auto max-w-[1440px]">
+            <span className="pointer-events-none absolute inset-y-0 left-0 flex items-center pl-3.5 text-slate-400"><Search size={16} /></span>
             <input
-              type="text"
+              type="search"
               placeholder="Search listings..."
               aria-label="Search listings"
-              className="w-full rounded-2xl border border-slate-200 bg-slate-50 py-2.5 pl-10 pr-4 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-100"
+              className="h-11 w-full rounded-xl border border-slate-200 bg-slate-50 pl-10 pr-4 text-sm text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-orange-300 focus:bg-white focus:ring-4 focus:ring-orange-100"
               value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
+              onChange={(event) => setSearchTerm(event.target.value)}
             />
           </div>
         </div>
+
+        {currentView === 'marketplace' && (
+          <nav aria-label="Marketplace categories" className="border-t border-slate-100">
+            <div className="header-category-scroll mx-auto flex h-12 max-w-[1440px] items-center gap-2 overflow-x-auto px-3 sm:gap-3 sm:px-5 lg:px-8">
+              <a
+                href="#browse-listings"
+                onClick={handleAllCategoriesNavigation}
+                className="inline-flex shrink-0 items-center gap-1.5 border-r border-slate-200 pr-3 text-[11px] font-extrabold uppercase tracking-wide text-slate-800 sm:pr-4"
+              >
+                <LayoutGrid size={16} className="text-orange-600" />
+                All Categories
+                <ChevronDown size={13} className="text-slate-500" />
+              </a>
+              {categories.map((category) => (
+                <a
+                  key={category}
+                  href={`/category/${slugify(category)}`}
+                  onClick={(event) => handleCategoryNavigation(event, category)}
+                  className={`inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-semibold transition hover:text-orange-700 sm:text-xs ${
+                    selectedCategory === category ? 'text-orange-700' : 'text-slate-600'
+                  }`}
+                >
+                  <span aria-hidden="true" className="text-xs">{CATEGORY_ICONS[category]}</span>
+                  {category}
+                </a>
+              ))}
+              {hotSaleListings.length > 0 && appMode === 'buysell' && (
+                <a href="#browse-listings" className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap text-[11px] font-extrabold text-rose-600 transition hover:text-rose-700 sm:text-xs">
+                  <Flame size={15} fill="currentColor" />
+                  Hot Sales
+                </a>
+              )}
+            </div>
+          </nav>
+        )}
       </header>
 
       {currentView === 'my-dashboard' && user ? (
@@ -1619,81 +1984,110 @@ export default function App() {
           </section>
         </main>
       ) : (
-        <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 md:px-6 md:py-8">
-          {appMode === 'buysell' && (
-            <div className="mb-6 flex flex-col items-start justify-between gap-3 rounded-2xl border border-amber-200 bg-gradient-to-r from-amber-50 via-orange-50 to-white p-4 shadow-sm sm:flex-row sm:items-center sm:px-5">
-              <div>
-                <p className="text-[10px] font-black uppercase tracking-[0.16em] text-amber-800">Need something temporarily?</p>
-                <p className="mt-1 text-sm font-medium text-slate-700">Find rentals for your next project, trip, or stay.</p>
+        <main className="w-full flex-1 pb-10">
+          <section className="relative isolate overflow-hidden bg-[#fff7ed]">
+            <div className="pointer-events-none absolute -right-28 -top-36 h-[30rem] w-[30rem] rounded-full bg-orange-200/60 blur-3xl" />
+            <div className="pointer-events-none absolute -bottom-40 left-1/3 h-80 w-80 rounded-full bg-amber-100/80 blur-3xl" />
+            <div className="relative mx-auto flex w-full max-w-[1440px] flex-col gap-0 px-5 pb-3 pt-0 sm:px-8 md:pb-3 md:pt-0 lg:px-12 lg:pb-4 lg:pt-0">
+              <div className="relative h-20 w-full">
+                {appMode === 'buysell' && (
+                  <div aria-hidden="true" className="hero-vehicle-layer pointer-events-none absolute z-10 overflow-hidden">
+                    <div className="hero-vehicle-runner hero-vehicle-car">
+                      <svg viewBox="0 0 310 104" className="h-16 w-48 text-orange-600" fill="none">
+                        <g className="hero-sale-flag">
+                          <path d="M8 18Q54 28 96 18l29 16-29 17Q52 42 8 54Z" fill="#dc2626" />
+                          <text x="18" y="33" fill="white" fontSize="12" fontWeight="900" letterSpacing="1">ON SALE</text>
+                          <text x="18" y="47" fill="white" fontSize="10" fontWeight="900" letterSpacing="1">HURRY UP</text>
+                        </g>
+                        <path d="M124 35q10 3 18 12" stroke="#b91c1c" strokeDasharray="4 4" strokeWidth="3" />
+                        <g className="hero-vehicle-body">
+                          <path d="M137 62h10l15-25q5-8 15-8h46q11 0 17 9l17 24h8a10 10 0 0 1 10 10v8H128v-7q0-9 9-11Z" fill="currentColor" />
+                          <path d="M165 34h15v20h-31l13-18q1-2 3-2Zm22 0h26q5 0 8 4l11 16h-45Z" fill="white" fillOpacity=".72" />
+                          <circle cx="162" cy="81" r="11" fill="#1e293b" />
+                          <circle cx="162" cy="81" r="5" fill="#cbd5e1" />
+                          <circle cx="233" cy="81" r="11" fill="#1e293b" />
+                          <circle cx="233" cy="81" r="5" fill="#cbd5e1" />
+                        </g>
+                      </svg>
+                    </div>
+                    <div className="hero-vehicle-runner hero-vehicle-bike">
+                      <svg viewBox="0 0 310 104" className="h-16 w-48 text-slate-800" fill="none" stroke="currentColor" strokeLinecap="round" strokeLinejoin="round" strokeWidth="5">
+                        <g className="hero-sale-flag">
+                          <path d="M8 19Q54 28 96 18l29 16-29 17Q52 42 8 55Z" fill="#ea580c" stroke="none" />
+                          <text x="18" y="33" fill="white" fontSize="12" fontWeight="900" letterSpacing="1" stroke="none">ON SALE</text>
+                          <text x="18" y="47" fill="white" fontSize="10" fontWeight="900" letterSpacing="1" stroke="none">HURRY UP</text>
+                        </g>
+                        <path d="M124 35q11 3 18 12" stroke="#c2410c" strokeDasharray="4 4" strokeWidth="3" />
+                        <g className="hero-vehicle-body">
+                          <circle cx="174" cy="78" r="19" />
+                          <circle cx="264" cy="78" r="19" />
+                          <path d="m174 78 25-39 22 39h43l10-30M199 39h29m-7 39h-30m22 0-14-28m21-11 12 39M199 39h-14m49-3h21l8 12" strokeWidth="6" />
+                          <path d="M205 48h31l16 10h-30l-17-10Zm-12-12h16l7 5h-20l-3-5Z" fill="currentColor" stroke="none" />
+                          <circle cx="274" cy="48" r="4" fill="#fbbf24" stroke="none" />
+                        </g>
+                      </svg>
+                    </div>
+                    <div className="hero-vehicle-runner hero-banner-runner">
+                      <svg viewBox="0 0 520 100" className="h-16 w-80" fill="none">
+                        <g className="hero-sale-flag">
+                          <path d="M12 21C110 10 220 30 337 19L354 42 337 65C220 54 110 74 12 62Z" fill="#dc2626" stroke="#991b1b" strokeWidth="3" />
+                          <text className="hero-banner-word hero-banner-word-sale" x="34" y="52" fill="white" fontSize="19" fontWeight="900" letterSpacing="1">ON SALE</text>
+                          <text className="hero-banner-word hero-banner-word-hurry" x="34" y="52" fill="white" fontSize="19" fontWeight="900" letterSpacing="1">HURRY UP</text>
+                        </g>
+                        <path d="M351 42Q380 46 410 50" stroke="#92400e" strokeDasharray="5 4" strokeLinecap="round" strokeWidth="3" />
+                        <g className="hero-puller-body">
+                          <circle cx="459" cy="24" r="12" fill="#f2bf91" />
+                          <path d="M447 23Q447 10 460 11Q471 12 471 22L466 18 457 20 451 18Z" fill="#1e293b" />
+                          <circle cx="464" cy="25" r="1.5" fill="#1e293b" />
+                          <path d="M450 38Q461 34 472 41L480 63 450 66 441 50Z" fill="#f97316" />
+                          <path d="M451 43 430 48 410 50M470 44 488 49 498 44" stroke="#f2bf91" strokeLinecap="round" strokeWidth="7" />
+                          <circle cx="410" cy="50" r="4" fill="#f2bf91" />
+                          <path d="M451 64 466 64 469 75 453 77Z" fill="#1e3a8a" />
+                          <path d="M455 75 441 84 426 82M466 75 482 81 497 77" stroke="#1e3a8a" strokeLinecap="round" strokeWidth="7" />
+                          <path d="M426 82 418 82M497 77 505 75" stroke="#334155" strokeLinecap="round" strokeWidth="6" />
+                        </g>
+                      </svg>
+                    </div>
+                  </div>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  changeAppMode('rental');
-                  setSelectedCategory('All');
-                  setSelectedLocation('');
-                  if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
-                }}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-xs font-extrabold text-slate-950 shadow-sm transition hover:bg-amber-400 focus-visible:ring-4 focus-visible:ring-amber-200 sm:w-auto"
-              >
-                Click here for Rental <ArrowRight size={15} />
-              </button>
+
+              <div className="relative -mt-4 w-full max-w-2xl">
+                <div className="pointer-events-none absolute -left-5 top-8 h-24 w-24 rounded-[2rem] bg-amber-300/70 rotate-12 sm:-left-8" />
+                <div className="pointer-events-none absolute -right-3 bottom-5 h-32 w-32 rounded-full border-[18px] border-orange-200/80 sm:-right-6" />
+                {heroItems.length > 0 ? (
+                  renderListingCollage(
+                    heroItems,
+                    appMode === 'rental' ? 'Rental picks' : 'Hot Sales',
+                    appMode === 'rental'
+                      ? 'bg-amber-500'
+                      : 'hot-sales-hero-badge bg-gradient-to-r from-rose-600 to-orange-500 shadow-rose-900/25',
+                    appMode === 'rental' ? <Home size={13} /> : <Flame size={13} fill="currentColor" />,
+                    true
+                  )
+                ) : (
+                  <div className="relative mx-4 flex aspect-[1.4] items-center justify-center overflow-hidden rounded-[2rem] bg-gradient-to-br from-orange-500 via-orange-600 to-rose-700 p-8 shadow-2xl shadow-orange-950/20 sm:mx-8">
+                    <div className="absolute -right-10 -top-10 h-56 w-56 rounded-full border-[28px] border-white/10" />
+                    <div className="absolute -bottom-16 -left-12 h-60 w-60 rounded-full bg-amber-300/20 blur-2xl" />
+                    <div className="relative text-center">
+                      <img src="/logo.png" alt="Kinmel" className="mx-auto h-28 w-28 rounded-3xl bg-white p-2 shadow-xl sm:h-32 sm:w-32" />
+                      <p className="mt-5 text-xl font-black tracking-tight text-white sm:text-2xl">Discover something good.</p>
+                      <p className="mt-2 text-sm font-medium text-orange-100">Local listings, all in one place.</p>
+                    </div>
+                  </div>
+                )}
+              </div>
             </div>
-          )}
+          </section>
 
-          {appMode === 'buysell' && (
-            <HotSalesSection
-              items={hotSaleListings}
-              imagesForListing={getItemImages}
-              onOpen={(event, listing) => interceptNavigation(
-                event,
-                () => handleCardClick(listing)
-              )}
-            />
-          )}
-
-          <div className="grid grid-cols-1 lg:grid-cols-4 gap-6">
-            <aside className="lg:col-span-1">
-              <div className="sticky top-24 rounded-2xl border border-slate-200/80 bg-white p-3 shadow-sm md:p-4">
-                <h3 className="mb-3 flex items-center px-1 text-xs font-bold tracking-wide text-slate-800">
-                  <LayoutGrid size={15} className="mr-2 text-orange-600" /> Browse categories
-                </h3>
-                <div className="flex space-x-2 overflow-x-auto pb-1 lg:flex-col lg:space-x-0 lg:space-y-1.5 lg:overflow-x-visible lg:pb-0">
-                  <button
-                    onClick={() => {
-                      setSelectedCategory('All');
-                      setSelectedLocation('');
-                      if (window.location.pathname !== '/') window.history.pushState({}, '', '/');
-                    }}
-                    className={`whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
-                      selectedCategory === 'All' ? 'border-orange-600 bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border-transparent bg-slate-50 text-slate-600 hover:border-slate-200 hover:bg-white lg:bg-transparent'
-                    }`}
-                  >
-                    All Items
-                  </button>
-                  {categories.map((cat) => (
-                    <a
-                      key={cat}
-                      href={`/category/${slugify(cat)}`}
-                      onClick={(event) => handleCategoryNavigation(event, cat)}
-                      className={`block whitespace-nowrap rounded-xl border px-3.5 py-2.5 text-xs font-semibold transition lg:w-full lg:text-left ${
-                        selectedCategory === cat ? 'border-orange-600 bg-orange-600 text-white shadow-sm shadow-orange-600/20' : 'border-transparent bg-slate-50 text-slate-600 hover:border-slate-200 hover:bg-white lg:bg-transparent'
-                      }`}
-                    >
-                      {cat}
-                    </a>
-                  ))}
-                </div>
-              </div>
-            </aside>
-
-            <div className="lg:col-span-3">
-              <div className="mb-4 flex items-end justify-between gap-3">
+          <div className="mx-auto max-w-[1440px] px-4 py-4 sm:px-8 md:py-6 lg:px-12">
+            <section id="browse-listings" aria-labelledby="listings-heading" className="scroll-mt-32">
+              <div className="mb-5 flex flex-col gap-3 border-b border-slate-200 pb-4 sm:flex-row sm:items-end sm:justify-between">
                 <div>
                   <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700">
                     {appMode === 'rental' ? 'Local rentals' : 'Local marketplace'}
                   </p>
-                  <h1 className="text-lg font-extrabold tracking-tight text-slate-900 md:text-2xl">
+                  <h2 id="listings-heading" className="text-xl font-extrabold tracking-tight text-slate-900 sm:text-2xl">
                     {selectedLocation
                       ? `Listings in ${listings.find((item) => slugify(item.city || '') === selectedLocation)?.city || selectedLocation}, Nepal`
                       : selectedCategory === 'All'
@@ -1701,59 +2095,84 @@ export default function App() {
                           ? 'Rent locally in Dhangadhi, Kailali & Nepal'
                           : 'Buy & Sell in Dhangadhi, Kailali & Nepal'
                         : `${selectedCategory} in Nepal`}
-                  </h1>
+                  </h2>
                 </div>
-                <div className="flex shrink-0 items-center gap-2">
+                <div className="flex items-center gap-2">
                   <select
                     aria-label="Sort listings"
                     value={sortMode}
                     onChange={(event) => setSortMode(event.target.value)}
-                    className="rounded-xl border border-slate-200 bg-white px-2.5 py-2 text-[11px] font-semibold text-slate-600 shadow-sm outline-none transition focus:border-orange-300 focus:ring-2 focus:ring-orange-100"
+                    className="rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-xs font-semibold text-slate-600 shadow-sm outline-none transition focus:border-orange-300 focus:ring-2 focus:ring-orange-100"
                   >
                     <option value="recommended">Recommended</option>
                     <option value="newest">Newest first</option>
                     <option value="price-low">Price: low to high</option>
                     <option value="price-high">Price: high to low</option>
                   </select>
-                  <span className="hidden rounded-full border border-slate-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-slate-600 shadow-sm sm:inline">
+                  <span className="rounded-full border border-slate-200 bg-white px-3 py-2 text-[11px] font-semibold text-slate-600 shadow-sm">
                     {filteredListings.length} {filteredListings.length === 1 ? 'listing' : 'listings'}
                   </span>
                 </div>
               </div>
 
               {loading ? (
-                <div className="text-center py-20 text-gray-500 text-sm font-medium">Loading items...</div>
-              ) : filteredListings.length === 0 ? (
-                <div className="text-center py-16 bg-white rounded-2xl border border-gray-200 shadow-xs px-4">
-                  <p className="text-gray-600 text-sm font-semibold mb-1">No items found here right now.</p>
-                  <p className="text-xs text-gray-400">Post an ad or check back soon!</p>
+                <div className="rounded-3xl border border-slate-200 bg-white py-24 text-center text-sm font-medium text-slate-500">Loading items...</div>
+              ) : listingsError ? (
+                <div role="alert" className="rounded-3xl border border-rose-200 bg-white px-5 py-12 text-center shadow-sm">
+                  <p className="text-sm font-bold text-slate-800">Could not load marketplace listings.</p>
+                  <p className="mx-auto mt-2 max-w-xl break-words text-xs leading-5 text-rose-700">{listingsError}</p>
+                  <button
+                    type="button"
+                    onClick={fetchListings}
+                    className="mt-5 rounded-xl bg-orange-600 px-4 py-2.5 text-xs font-bold text-white transition hover:bg-orange-700"
+                  >
+                    Try again
+                  </button>
                 </div>
-              ) : (
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-3 xl:gap-5">
-                  {filteredListings.map((item) => {
-                    const canModify = isEditor || (user && item.user_id === user.id);
-                    const canDelete = isOwner || (user && item.user_id === user.id);
+              ) : showCategoryShowcases && categoryShowcases.length > 0 ? (
+                <div className="space-y-8">
+                  {categoryShowcases.map(({ category, listings: categoryItems }) => {
+                    const headingId = `recent-${slugify(category)}-heading`;
                     return (
-                      <ListingCard
-                        key={item.id}
-                        item={item}
-                        images={getItemImages(item)}
-                        canModify={canModify}
-                        canDelete={canDelete}
-                        isEditor={isEditor}
-                        onOpen={(event, listing) => interceptNavigation(
-                          event,
-                          () => handleCardClick(listing)
-                        )}
-                        onLocationClick={handleLocationNavigation}
-                        onEdit={openEditModal}
-                        onDelete={handleDeleteListing}
-                      />
+                      <section key={category} aria-labelledby={headingId}>
+                        <div className="mb-4 flex items-end justify-between gap-4">
+                          <div>
+                            <p className="mb-1 text-[10px] font-bold uppercase tracking-[0.16em] text-orange-700">Recently added</p>
+                            <h3 id={headingId} className="text-lg font-extrabold tracking-tight text-slate-900 sm:text-xl">
+                              {category}
+                            </h3>
+                          </div>
+                          <a
+                            href={`/category/${slugify(category)}`}
+                            onClick={(event) => handleCategoryNavigation(event, category)}
+                            className="inline-flex shrink-0 items-center gap-1 text-xs font-bold text-orange-700 transition hover:text-orange-800"
+                          >
+                            View all <ArrowRight size={14} />
+                          </a>
+                        </div>
+                        <div className="relative w-full max-w-2xl">
+                          {renderListingCollage(
+                            categoryItems,
+                            'Recent',
+                            'bg-orange-600',
+                            <span>{CATEGORY_ICONS[category]}</span>
+                          )}
+                        </div>
+                      </section>
                     );
                   })}
                 </div>
+              ) : filteredListings.length === 0 ? (
+                <div className="rounded-3xl border border-slate-200 bg-white px-4 py-20 text-center shadow-sm">
+                  <p className="mb-1 text-sm font-semibold text-slate-700">No items found here right now.</p>
+                  <p className="text-xs text-slate-400">Post an ad or check back soon!</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 xl:gap-5">
+                  {filteredListings.map(renderListingCard)}
+                </div>
               )}
-            </div>
+            </section>
           </div>
         </main>
       )}
@@ -2158,9 +2577,11 @@ export default function App() {
       <SignInModal
         isOpen={isSignInModalOpen}
         notice={signInNotice}
+        initialSignUp={signUpOnOpen}
         onClose={() => {
           setIsSignInModalOpen(false);
           setSignInNotice('');
+          setSignUpOnOpen(false);
         }}
       />
     </div>

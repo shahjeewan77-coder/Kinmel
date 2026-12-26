@@ -19,7 +19,8 @@ body {
 }
 
 button,
-input {
+input,
+select {
   font: inherit;
 }
 
@@ -30,9 +31,18 @@ input {
 
 button:focus-visible,
 a:focus-visible,
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 3px solid #fdba74;
   outline-offset: 2px;
+}
+
+.header-category-scroll {
+  scrollbar-width: none;
+}
+
+.header-category-scroll::-webkit-scrollbar {
+  display: none;
 }
 
 .listing-card {
@@ -55,6 +65,221 @@ input:focus-visible {
   animation: hot-sale-float 6s ease-in-out infinite;
 }
 
+@keyframes hot-sales-badge-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 5px 18px rgb(225 29 72 / 0.3);
+  }
+
+  50% {
+    transform: scale(1.06);
+    box-shadow: 0 7px 26px rgb(225 29 72 / 0.5);
+  }
+}
+
+.hot-sales-hero-badge {
+  animation: hot-sales-badge-pulse 2.2s ease-in-out infinite;
+  transform-origin: top left;
+}
+
+.hero-vehicle-layer {
+  left: 50%;
+  right: auto;
+  top: 0;
+  width: 100vw;
+  height: 5rem;
+  transform: translateX(-50%);
+}
+
+.hero-vehicle-runner {
+  position: absolute;
+  left: 0;
+  top: 50%;
+  display: flex;
+  width: max-content;
+  margin-top: -2.5rem;
+  opacity: 0;
+  will-change: transform;
+  animation-duration: 40s;
+  animation-timing-function: linear;
+  animation-iteration-count: infinite;
+  animation-delay: -4s;
+}
+
+.hero-vehicle-body {
+  opacity: 0.32;
+}
+
+.hero-sale-flag {
+  opacity: 0.92;
+  transform-box: fill-box;
+  transform-origin: right center;
+  animation: hero-sale-flag-flutter 1.2s ease-in-out infinite alternate;
+}
+
+@keyframes hero-sale-flag-flutter {
+  to {
+    transform: skewY(-3deg) translateY(-1px);
+  }
+}
+
+.hero-vehicle-car {
+  animation-name: hero-car-follow;
+}
+
+.hero-vehicle-bike {
+  animation-name: hero-bike-follow;
+}
+
+.hero-banner-runner {
+  animation-name: hero-puller-leads;
+}
+
+@keyframes hero-puller-leads {
+  0%,
+  3% {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+
+  5% {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+
+  30% {
+    opacity: 1;
+    transform: translateX(100vw);
+  }
+
+  33%,
+  100% {
+    opacity: 0;
+    transform: translateX(100vw);
+  }
+}
+
+@keyframes hero-car-follow {
+  0%,
+  34% {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+
+  37% {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+
+  62% {
+    opacity: 1;
+    transform: translateX(100vw);
+  }
+
+  65%,
+  100% {
+    opacity: 0;
+    transform: translateX(100vw);
+  }
+}
+
+@keyframes hero-bike-follow {
+  0%,
+  66% {
+    opacity: 0;
+    transform: translateX(-100%);
+  }
+
+  69% {
+    opacity: 1;
+    transform: translateX(-100%);
+  }
+
+  94% {
+    opacity: 1;
+    transform: translateX(100vw);
+  }
+
+  97%,
+  100% {
+    opacity: 0;
+    transform: translateX(100vw);
+  }
+}
+
+.hero-banner-word {
+  clip-path: inset(0 100% 0 0);
+  opacity: 0;
+}
+
+.hero-banner-word-sale {
+  animation: hero-banner-sale-copy 5.5s steps(8, end) infinite;
+  animation-delay: -1.375s;
+}
+
+.hero-banner-word-hurry {
+  animation: hero-banner-hurry-copy 5.5s steps(8, end) infinite;
+  animation-delay: -1.375s;
+}
+
+@keyframes hero-banner-sale-copy {
+  0%,
+  5% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 1;
+  }
+
+  23%,
+  42% {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+
+  47%,
+  100% {
+    clip-path: inset(0);
+    opacity: 0;
+  }
+}
+
+@keyframes hero-banner-hurry-copy {
+  0%,
+  50% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0;
+  }
+
+  53% {
+    clip-path: inset(0 100% 0 0);
+    opacity: 1;
+  }
+
+  71%,
+  89% {
+    clip-path: inset(0);
+    opacity: 1;
+  }
+
+  94%,
+  100% {
+    clip-path: inset(0);
+    opacity: 0;
+  }
+}
+
+.hero-puller-body {
+  transform-box: fill-box;
+  transform-origin: center bottom;
+  animation: hero-puller-run 650ms ease-in-out infinite alternate;
+}
+
+@keyframes hero-puller-run {
+  to {
+    transform: translateY(-2px) rotate(-1deg);
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -63,5 +288,32 @@ input:focus-visible {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  .hero-vehicle-runner {
+    animation: none;
+    opacity: 0;
+    transform: translateX(100vw);
+  }
+
+  .hero-banner-runner {
+    opacity: 1;
+    transform: translateX(0);
+  }
+
+  .hero-banner-word-sale {
+    animation: none;
+    clip-path: none;
+    opacity: 1;
+  }
+
+  .hero-banner-word-hurry,
+  .hero-vehicle-car,
+  .hero-vehicle-bike {
+    display: none;
+  }
+
+  .hero-puller-body {
+    animation: none;
   }
 }

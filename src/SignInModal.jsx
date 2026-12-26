@@ -1,15 +1,19 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { supabase } from './supabaseClient';
 import { X, Mail, Lock, User, ArrowRight } from 'lucide-react';
 
-export default function SignInModal({ isOpen, onClose, notice = '' }) {
-  const [isSignUp, setIsSignUp] = useState(false);
+export default function SignInModal({ isOpen, onClose, notice = '', initialSignUp = false }) {
+  const [isSignUp, setIsSignUp] = useState(initialSignUp);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [fullName, setFullName] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [successMessage, setSuccessMessage] = useState(null);
+
+  useEffect(() => {
+    if (isOpen) setIsSignUp(initialSignUp);
+  }, [isOpen, initialSignUp]);
 
   if (!isOpen) return null;
 

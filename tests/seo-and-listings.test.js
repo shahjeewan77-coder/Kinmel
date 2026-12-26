@@ -8,7 +8,12 @@ import {
   categoryPageMetadata,
   listingPageMetadata,
 } from '../src/seo.js';
-import { getListingStatus, isHotSaleListing, isListingVisible } from '../src/listingUtils.js';
+import {
+  getListingStatus,
+  getRecentListingsByCategory,
+  isHotSaleListing,
+  isListingVisible,
+} from '../src/listingUtils.js';
 import {
   decodePathSegment,
   getListingIdFromPath,
@@ -91,6 +96,27 @@ test('only approved active buy-and-sell ads qualify for Hot Sales', () => {
   assert.equal(isHotSaleListing({ ...activeHotSale, is_approved: false }), false);
   assert.equal(isHotSaleListing({ ...activeHotSale, category: 'Rental: Real Estate' }), false);
   assert.equal(isHotSaleListing({ ...activeHotSale, is_hot_sale: false }), false);
+});
+
+test('category showcases contain at most five newest listings and omit empty categories', () => {
+  const listings = Array.from({ length: 6 }, (_, index) => ({
+    id: `vehicle-${index}`,
+    category: 'Buy/Sell: Vehicles',
+    created_at: new Date(Date.UTC(2026, 0, index + 1)).toISOString(),
+  }));
+  listings.push({
+    id: 'home-1',
+    category: 'Buy/Sell: Real Estate',
+    created_at: '2026-01-02T00:00:00Z',
+  });
+
+  const showcases = getRecentListingsByCategory(listings, ['Vehicles', 'Real Estate', 'Jobs']);
+
+  assert.deepEqual(showcases.map(({ category }) => category), ['Vehicles', 'Real Estate']);
+  assert.deepEqual(
+    showcases[0].listings.map(({ id }) => id),
+    ['vehicle-5', 'vehicle-4', 'vehicle-3', 'vehicle-2', 'vehicle-1']
+  );
 });
 
 test('vehicle and listing metadata include location, year, condition, and NPR', () => {

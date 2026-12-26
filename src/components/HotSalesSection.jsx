@@ -11,10 +11,7 @@ export default function HotSalesSection({ items, imagesForListing, onOpen }) {
     >
       <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
         <div>
-          <span className="inline-flex items-center gap-1.5 rounded-full bg-rose-600 px-2.5 py-1 text-[10px] font-black uppercase tracking-wider text-white">
-            <Flame size={12} fill="currentColor" /> Hot Sales
-          </span>
-          <h2 id="hot-sales-heading" className="mt-2 text-xl font-black tracking-tight text-white sm:text-2xl">
+          <h2 id="hot-sales-heading" className="text-xl font-black tracking-tight text-white sm:text-2xl">
             Deals worth a closer look
           </h2>
         </div>
