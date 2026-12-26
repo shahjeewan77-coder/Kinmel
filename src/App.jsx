@@ -30,9 +30,11 @@ import {
   isListingVisible,
 } from './listingUtils';
 import ListingCard, { ImageSlider } from './components/ListingCard';
+import ListingImage from './components/ListingImage';
 import PrivacyPolicyPage from './components/PrivacyPolicyPage';
 import SignInModal from './SignInModal';
 import { requestLocalListingsApi } from './localListingsApi';
+import { convertHeicToJpeg, isHeicImage } from './imageUtils.js';
 
 function updateMeta(selector, attributes) {
   let element = document.head.querySelector(selector);
@@ -72,7 +74,8 @@ async function compressListingImage(file) {
     throw new Error(`${file.name} is not a supported image.`);
   }
 
-  const objectUrl = URL.createObjectURL(file);
+  const imageFile = isHeicImage(file) ? await convertHeicToJpeg(file) : file;
+  const objectUrl = URL.createObjectURL(imageFile);
   let image;
   try {
     image = await new Promise((resolve, reject) => {
@@ -1239,7 +1242,7 @@ export default function App() {
           className={`group relative col-span-2 block overflow-hidden rounded-2xl bg-slate-200 shadow-xl shadow-orange-950/15 aspect-[1.7] ${featuredItemLayout}`}
           aria-label={`View ${featuredItem.title}`}
         >
-          <img
+          <ListingImage
             src={getItemImages(featuredItem)[0] || '/logo.png'}
             alt={featuredItem.title}
             className="h-full w-full object-cover transition duration-700 group-hover:scale-105"
@@ -1266,7 +1269,7 @@ export default function App() {
                 onClick={(event) => interceptNavigation(event, () => handleCardClick(item))}
                 className="group flex min-w-0 items-center gap-2 rounded-xl border border-white/80 bg-white/95 p-2 shadow-lg shadow-slate-900/10 backdrop-blur transition hover:-translate-y-0.5"
               >
-                <img
+                <ListingImage
                   src={getItemImages(item)[0] || '/logo.png'}
                   alt=""
                   loading="lazy"
@@ -1742,7 +1745,7 @@ export default function App() {
                   return (
                     <div key={item.id} className="p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-gray-50 transition">
                       <div className="flex items-center space-x-3">
-                        <img src={itemImgs[0]} alt={item.title} className="w-16 h-16 object-cover rounded-xl border shrink-0" />
+                        <ListingImage src={itemImgs[0]} alt={item.title} className="w-16 h-16 object-cover rounded-xl border shrink-0" />
                         <div>
                           <div className="flex items-center space-x-2 mb-1 flex-wrap gap-y-1">
                             <h4 className="font-bold text-gray-900 text-sm">{item.title}</h4>
@@ -1977,7 +1980,7 @@ export default function App() {
                   return (
                     <div key={item.id} className="p-3.5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 hover:bg-gray-50 transition">
                       <div className="flex items-center space-x-3">
-                        <img src={itemImgs[0]} alt={item.title} className="w-12 h-12 object-cover rounded-lg shrink-0" />
+                        <ListingImage src={itemImgs[0]} alt={item.title} className="w-12 h-12 object-cover rounded-lg shrink-0" />
                         <div>
                           <h4 className="font-bold text-gray-900 text-xs md:text-sm">{item.title}</h4>
                           <p className="text-[10px] md:text-xs text-orange-600 font-semibold">Rs. {item.price?.toLocaleString()} · {item.city}</p>
@@ -2019,7 +2022,7 @@ export default function App() {
                   return (
                     <div key={item.id} className="flex flex-col gap-3 p-3.5 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex min-w-0 items-center gap-3">
-                        <img
+                        <ListingImage
                           src={getItemImages(item)[0]}
                           alt=""
                           loading="lazy"
@@ -2582,7 +2585,7 @@ export default function App() {
                     <div className="flex items-center space-x-2 overflow-x-auto pb-1 scrollbar-none">
                       {existingImages.map((url, idx) => (
                         <div key={idx} className="relative w-14 h-14 rounded-xl overflow-hidden border shrink-0 bg-gray-100 shadow-xs">
-                          <img src={url} alt="Existing" className="w-full h-full object-cover" />
+                          <ListingImage src={url} alt="Existing" className="w-full h-full object-cover" />
                           <button 
                             type="button"
                             onClick={() => handleRemoveExistingImage(idx)}

@@ -1,5 +1,6 @@
 import React from 'react';
 import { ArrowRight, Flame, MapPin } from 'lucide-react';
+import ListingImage from './ListingImage';
 
 export default function HotSalesSection({ items, imagesForListing, onOpen }) {
   if (!items.length) return null;
@@ -36,7 +37,7 @@ export default function HotSalesSection({ items, imagesForListing, onOpen }) {
                 className="group relative block h-44 overflow-hidden bg-slate-200 sm:h-48"
               >
                 {image ? (
-                  <img
+                  <ListingImage
                     src={image}
                     alt={item.title}
                     loading={index === 0 ? 'eager' : 'lazy'}

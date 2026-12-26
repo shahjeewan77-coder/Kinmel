@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { ArrowRight, Edit3, MapPin, Trash2 } from 'lucide-react';
 import { getListingStatus } from '../listingUtils.js';
 import { slugify } from '../seo.js';
+import ListingImage from './ListingImage';
 
 export function ImageSlider({ images, heightClass = 'h-40 md:h-48' }) {
   const [currentIndex, setCurrentIndex] = useState(0);
@@ -49,7 +50,7 @@ export function ImageSlider({ images, heightClass = 'h-40 md:h-48' }) {
       onClick={handleBoxClick}
       className={`relative ${heightClass} bg-gray-100 overflow-hidden cursor-pointer group`}
     >
-      <img
+      <ListingImage
         src={validImages[currentIndex]}
         alt="Listing slide"
         loading="lazy"
