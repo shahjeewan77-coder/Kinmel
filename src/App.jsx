@@ -67,6 +67,53 @@ function interceptNavigation(event, navigate) {
   navigate();
 }
 
+async function compressListingImage(file) {
+  if (file.type && !file.type.startsWith('image/')) {
+    throw new Error(`${file.name} is not a supported image.`);
+  }
+
+  const objectUrl = URL.createObjectURL(file);
+  let image;
+  try {
+    image = await new Promise((resolve, reject) => {
+      const imageElement = new Image();
+      imageElement.onload = () => resolve(imageElement);
+      imageElement.onerror = () => reject(new Error('The image could not be decoded.'));
+      imageElement.src = objectUrl;
+    });
+  } catch {
+    throw new Error(`Could not process ${file.name}. Please choose a browser-supported image.`);
+  } finally {
+    URL.revokeObjectURL(objectUrl);
+  }
+
+  const maxDimension = 1600;
+  const scale = Math.min(1, maxDimension / Math.max(image.naturalWidth, image.naturalHeight));
+  const width = Math.max(1, Math.round(image.naturalWidth * scale));
+  const height = Math.max(1, Math.round(image.naturalHeight * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = width;
+  canvas.height = height;
+
+  const context = canvas.getContext('2d', { alpha: false });
+  if (!context) throw new Error(`Could not prepare ${file.name} for upload.`);
+
+  context.fillStyle = '#fff';
+  context.fillRect(0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
+
+  const compressedBlob = await new Promise((resolve) => {
+    canvas.toBlob(resolve, 'image/jpeg', 0.82);
+  });
+  if (!compressedBlob) throw new Error(`Could not compress ${file.name}.`);
+
+  const baseName = file.name.replace(/\.[^.]+$/, '') || 'listing-image';
+  return new File([compressedBlob], `${baseName}.jpg`, {
+    type: 'image/jpeg',
+    lastModified: Date.now(),
+  });
+}
+
 const ASSIGNABLE_TEAM_ROLES = [
   { value: 'admin', label: 'Admin' },
   { value: 'editor', label: 'Editor' },
@@ -753,12 +800,13 @@ export default function App() {
       let imageUrls = [...existingImages];
 
       if (imageFiles && imageFiles.length > 0) {
-        const uploadPromises = Array.from(imageFiles).map(async (file) => {
-          const fileExt = file.name.split('.').pop();
-          const fileName = `${Math.random()}.${fileExt}`;
+        const newUploadedUrls = [];
+        for (const file of imageFiles) {
+          const compressedFile = await compressListingImage(file);
+          const fileName = `${Math.random()}.jpg`;
           const { error: uploadError } = await supabase.storage
             .from('listing-images')
-            .upload(fileName, file);
+            .upload(fileName, compressedFile, { contentType: 'image/jpeg' });
 
           if (uploadError) throw uploadError;
 
@@ -766,10 +814,8 @@ export default function App() {
             .from('listing-images')
             .getPublicUrl(fileName);
 
-          return publicURLData.publicUrl;
-        });
-
-        const newUploadedUrls = await Promise.all(uploadPromises);
+          newUploadedUrls.push(publicURLData.publicUrl);
+        }
         imageUrls = [...imageUrls, ...newUploadedUrls];
       }
 
