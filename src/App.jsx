@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { supabase } from './supabaseClient';
-import { Search, MapPin, PlusCircle, Trash2, X, Upload, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw, Flame, ChevronDown } from 'lucide-react';
+import { Search, MapPin, PlusCircle, Trash2, X, Upload, Camera, MessageCircle, Phone, ShieldAlert, Users, MousePointerClick, LayoutGrid, ArrowRight, CheckCircle2, UserCheck, Edit3, Download, Home, ShoppingBag, Calendar, LogOut, Link2, Check, RotateCcw, Flame, ChevronDown } from 'lucide-react';
 import {
   HOME_PAGE_METADATA,
   HOME_PAGE_STRUCTURED_DATA,
@@ -791,6 +791,14 @@ export default function App() {
 
   const handleRemoveNewFile = (indexToRemove) => {
     setImageFiles(imageFiles.filter((_, index) => index !== indexToRemove));
+  };
+
+  const handleNewImageSelection = (event) => {
+    const selectedFiles = Array.from(event.currentTarget.files || []);
+    if (selectedFiles.length > 0) {
+      setImageFiles((currentFiles) => [...currentFiles, ...selectedFiles]);
+    }
+    event.currentTarget.value = '';
   };
 
   const handleSaveListing = async (e) => {
@@ -2599,21 +2607,30 @@ export default function App() {
                   </div>
                 )}
 
-                <label className="flex flex-col items-center justify-center w-full border-2 border-dashed border-gray-300 rounded-xl px-3 py-3 text-xs cursor-pointer hover:bg-gray-50 text-gray-600 transition">
-                  <Upload size={16} className="mb-1 text-orange-600" />
-                  <span className="font-semibold text-center">Click to add new photos</span>
-                  <input 
-                    type="file" 
-                    accept="image/*" 
-                    multiple 
-                    className="hidden" 
-                    onChange={(e) => {
-                      if (e.target.files) {
-                        setImageFiles([...imageFiles, ...Array.from(e.target.files)]);
-                      }
-                    }} 
-                  />
-                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <label className="flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-gray-300 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 focus-within:ring-2 focus-within:ring-orange-500">
+                    <Camera size={16} className="text-orange-600" />
+                    <span>Take photo</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="environment"
+                      className="sr-only"
+                      onChange={handleNewImageSelection}
+                    />
+                  </label>
+                  <label className="flex min-h-14 cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border-2 border-dashed border-gray-300 px-3 py-2 text-xs font-semibold text-gray-600 transition hover:bg-gray-50 focus-within:ring-2 focus-within:ring-orange-500">
+                    <Upload size={16} className="text-orange-600" />
+                    <span>Choose from gallery</span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      multiple
+                      className="sr-only"
+                      onChange={handleNewImageSelection}
+                    />
+                  </label>
+                </div>
 
                 {imageFiles.length > 0 && (
                   <div className="mt-2">
