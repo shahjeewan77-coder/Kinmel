@@ -4,7 +4,7 @@ import { getListingStatus } from '../listingUtils.js';
 import { slugify } from '../seo.js';
 import ListingImage from './ListingImage';
 
-export function ImageSlider({ images, heightClass = 'h-40 md:h-48' }) {
+export function ImageSlider({ images, heightClass = 'aspect-[4/3]' }) {
   const [currentIndex, setCurrentIndex] = useState(0);
   const [isVisible, setIsVisible] = useState(false);
   const sliderRef = useRef(null);
@@ -55,7 +55,7 @@ export function ImageSlider({ images, heightClass = 'h-40 md:h-48' }) {
         alt="Listing slide"
         loading="lazy"
         decoding="async"
-        className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105"
+        className="h-full w-full object-contain"
       />
       {validImages.length > 1 && (
         <div className="absolute bottom-2 right-2 bg-black/75 text-white text-[10px] px-2 py-0.5 rounded-full font-bold opacity-80 group-hover:opacity-100 transition shadow">
@@ -86,7 +86,7 @@ export default function ListingCard({
     >
       <div>
         <div className="relative">
-          <ImageSlider images={images} heightClass="h-48 md:h-56" />
+          <ImageSlider images={images} />
           {item.is_urgent && (
             <span className="absolute left-3 top-3 z-10 rounded-lg bg-rose-600 px-2.5 py-1 text-[9px] font-extrabold uppercase tracking-wide text-white shadow-sm">
               Urgent
